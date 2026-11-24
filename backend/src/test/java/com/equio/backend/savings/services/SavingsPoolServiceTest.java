@@ -45,7 +45,7 @@ class SavingsPoolServiceTest {
 
     @Test
     void creditsEachBudgetClosureOnlyOnce() {
-        when(transactions.existsByUserIdAndTypeAndBudgetId(
+        when(transactions.existsByUserIdAndTypeAndBudgetIdAndReversedAtIsNull(
                 1L, SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT, 9L))
                 .thenReturn(false, true);
         when(pools.findByUserIdForUpdate(1L)).thenReturn(Optional.empty());
@@ -61,6 +61,50 @@ class SavingsPoolServiceTest {
         verify(guard, times(2)).lock(1L);
         assertEquals(0, new BigDecimal("350").compareTo(recorded.getValue().getAmount()));
         assertEquals(0, new BigDecimal("350").compareTo(recorded.getValue().getBalanceAfter()));
+    }
+
+    @Test
+    void reversesBudgetClosureWhenPoolBalanceIsAvailable() {
+        SavingsPool pool = new SavingsPool();
+        pool.setUser(user);
+        pool.setBalance(new BigDecimal("500"));
+        SavingsPoolTransaction deposit = new SavingsPoolTransaction();
+        deposit.setPool(pool);
+        deposit.setUser(user);
+        deposit.setType(SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT);
+        deposit.setAmount(new BigDecimal("350"));
+        deposit.setBudgetId(9L);
+        when(transactions.findFirstByUserIdAndTypeAndBudgetIdAndReversedAtIsNull(
+                1L, SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT, 9L))
+                .thenReturn(Optional.of(deposit));
+        when(pools.findByUserIdForUpdate(1L)).thenReturn(Optional.of(pool));
+
+        service.reverseBudgetClosure(1L, 9L);
+
+        assertEquals(0, new BigDecimal("150").compareTo(pool.getBalance()));
+        assertNotNull(deposit.getReversedAt());
+        verify(transactions, times(2)).save(any(SavingsPoolTransaction.class));
+    }
+
+    @Test
+    void rejectsClosureReversalWhenPoolFundsWereAlreadyUsed() {
+        SavingsPool pool = new SavingsPool();
+        pool.setUser(user);
+        pool.setBalance(new BigDecimal("100"));
+        SavingsPoolTransaction deposit = new SavingsPoolTransaction();
+        deposit.setPool(pool);
+        deposit.setUser(user);
+        deposit.setType(SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT);
+        deposit.setAmount(new BigDecimal("350"));
+        deposit.setBudgetId(9L);
+        when(transactions.findFirstByUserIdAndTypeAndBudgetIdAndReversedAtIsNull(
+                1L, SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT, 9L))
+                .thenReturn(Optional.of(deposit));
+        when(pools.findByUserIdForUpdate(1L)).thenReturn(Optional.of(pool));
+
+        var ex = assertThrows(BusinessConflictException.class,
+                () -> service.reverseBudgetClosure(1L, 9L));
+        assertEquals("POOL_BALANCE_ALREADY_ALLOCATED", ex.getCode());
     }
 
     @Test

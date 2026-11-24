@@ -62,8 +62,11 @@ public class BudgetHistoryPdfService {
                             spanish ? "con límite configurado" : "with configured limits", Tone.NEUTRAL),
                     new Metric(spanish ? "Promedio diario" : "Daily average", money(report.averageDailySpend(), currency),
                             spanish ? "por día del ciclo" : "per day in the cycle", Tone.NEUTRAL),
-                    new Metric(spanish ? "Ahorro real" : "Actual savings", money(report.retainedSavings(), currency),
-                            percent(report.savingsRate()) + (spanish ? " de ingresos" : " of income"), Tone.SUCCESS),
+                    report.totalIncome().signum() > 0
+                            ? new Metric(spanish ? "Ahorro real" : "Actual savings", money(report.retainedSavings(), currency),
+                                    percent(report.savingsRate()) + (spanish ? " de ingresos" : " of income"), Tone.SUCCESS)
+                            : new Metric(spanish ? "Ahorro del presupuesto" : "Budget savings", money(report.budgetSavings(), currency),
+                                    percent(report.budgetSavingsRate()) + (spanish ? " del presupuesto" : " of budget"), Tone.SUCCESS),
                     new Metric(spanish ? "Aportes a metas" : "Goal contributions", money(report.goalContributions(), currency),
                             spanish ? "durante el periodo" : "during the period", Tone.NEUTRAL)
             ));

@@ -123,6 +123,8 @@ class BudgetHistoryReportServiceTest {
         assertEquals(new BigDecimal("200.00"), report.goalContributions());
         assertEquals(new BigDecimal("1200.00"), report.balance());
         assertEquals(70.0, report.savingsRate(), 0.001);
+        assertEquals(new BigDecimal("200.00"), report.budgetSavings());
+        assertEquals(20.0, report.budgetSavingsRate(), 0.001);
         assertEquals(1, report.categoriesWithLimit());
         assertEquals(0, report.categoriesWithinLimit());
         assertEquals(3, report.categories().size());

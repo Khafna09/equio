@@ -20,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDateTime;
 
 @Service
 public class SavingsPoolService {
@@ -63,7 +64,7 @@ public class SavingsPoolService {
         }
         concurrencyGuard.lock(event.userId());
         if (transactionRepository
-                .existsByUserIdAndTypeAndBudgetId(event.userId(),
+                .existsByUserIdAndTypeAndBudgetIdAndReversedAtIsNull(event.userId(),
                         SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT, event.budgetId())) {
             return;
         }
@@ -73,6 +74,33 @@ public class SavingsPoolService {
         poolRepository.save(pool);
         record(pool, user, SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT,
                 event.totalAmount(), event.budgetId(), null);
+    }
+
+    @Transactional
+    public void reverseBudgetClosure(Long userId, Long budgetId) {
+        rlsContext.setUserId(userId);
+        concurrencyGuard.lock(userId);
+        var depositOpt = transactionRepository.findFirstByUserIdAndTypeAndBudgetIdAndReversedAtIsNull(
+                userId, SavingsPoolTransactionType.BUDGET_CLOSURE_DEPOSIT, budgetId);
+        if (depositOpt.isEmpty()) {
+            return;
+        }
+        SavingsPoolTransaction deposit = depositOpt.get();
+        SavingsPool pool = poolRepository.findByUserIdForUpdate(userId)
+                .orElseThrow(() -> new BusinessConflictException(
+                        "POOL_BALANCE_ALREADY_ALLOCATED",
+                        "The savings pool balance from this budget closure has already been used."));
+        if (pool.getBalance().compareTo(deposit.getAmount()) < 0) {
+            throw new BusinessConflictException(
+                    "POOL_BALANCE_ALREADY_ALLOCATED",
+                    "The savings pool balance from this budget closure has already been used.");
+        }
+        pool.setBalance(pool.getBalance().subtract(deposit.getAmount()));
+        deposit.setReversedAt(LocalDateTime.now());
+        poolRepository.save(pool);
+        transactionRepository.save(deposit);
+        record(pool, deposit.getUser(), SavingsPoolTransactionType.BUDGET_CLOSURE_REVERSAL,
+                deposit.getAmount(), budgetId, null);
     }
 
     @Transactional

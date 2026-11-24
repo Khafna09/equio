@@ -11,6 +11,7 @@ import com.equio.backend.budgets.entities.enums.BudgetStatus;
 import com.equio.backend.budgets.entities.enums.BudgetScope;
 import com.equio.backend.budgets.entities.enums.SavingsType;
 import com.equio.backend.budgets.repositories.BudgetRepository;
+import com.equio.backend.shared.events.BudgetClosureReversalRequestedEvent;
 import com.equio.backend.shared.events.BudgetLinkRemovalRequestedEvent;
 import com.equio.backend.transactions.entities.Category;
 import com.equio.backend.transactions.entities.enums.MovementType;
@@ -507,6 +508,63 @@ public class BudgetServiceImpl implements BudgetService {
         LOGGER.info("budget_closed userId={} budgetId={} closingDate={}",
                 userId, budgetId, closingDate);
         return toResponse(closedBudget);
+    }
+
+    @Override
+    @Transactional
+    public BudgetResponse reopenBudget(Long userId, Long budgetId) {
+        concurrencyGuard.lock(userId);
+        rlsContext.setUserId(userId);
+        Budget budget = findBudgetAndValidateOwner(userId, budgetId);
+        if (budget.getStatus() != BudgetStatus.CLOSED) {
+            throw new BusinessConflictException("BUDGET_NOT_CLOSED", "Only closed budgets can be reopened.");
+        }
+        if (budget.getParentBudget() != null) {
+            throw new BusinessConflictException("BUDGET_REOPEN_ROOT_ONLY", "Only root budgets can be reopened.");
+        }
+        if (budget.getCategory() == null) {
+            if (budgetRepository.findByUserIdAndStatusAndCategoryIsNull(userId, BudgetStatus.ACTIVE).isPresent()) {
+                throw new BusinessConflictException(
+                        "BUDGET_ACTIVE_GLOBAL_EXISTS",
+                        "An active global budget already exists.");
+            }
+        } else {
+            validateCategoryAvailable(userId, budget.getCategory().getId(), budgetId);
+        }
+
+        eventPublisher.publishEvent(new BudgetClosureReversalRequestedEvent(userId, budgetId));
+
+        LocalDate restoredEndDate = budget.getEndDate();
+        if (budget.isFixed() && budget.getStartDate() != null) {
+            int renewalDay = budget.getRenewalDay() != null
+                    ? budget.getRenewalDay()
+                    : BudgetPolicy.inferRenewalDay(budget.getStartDate(), budget.getEndDate());
+            restoredEndDate = BudgetPolicy.nextAnchoredDateAfter(budget.getStartDate(), renewalDay).minusDays(1);
+            budget.setEndDate(restoredEndDate);
+        }
+        budget.setStatus(BudgetStatus.ACTIVE);
+        budget.setClosedAt(null);
+
+        List<Budget> children = budgetRepository.findByParentBudgetId(budget.getId());
+        for (Budget child : children) {
+            if (child.getStatus() == BudgetStatus.CLOSED) {
+                boolean categoryFree = child.getCategory() == null
+                        || budgetRepository.findByUserIdAndCategoryIdAndStatus(
+                                userId, child.getCategory().getId(), BudgetStatus.ACTIVE).isEmpty();
+                if (categoryFree) {
+                    child.setStatus(BudgetStatus.ACTIVE);
+                    child.setClosedAt(null);
+                    if (restoredEndDate != null) {
+                        child.setEndDate(restoredEndDate);
+                    }
+                    budgetRepository.save(child);
+                }
+            }
+        }
+
+        Budget reopened = budgetRepository.save(budget);
+        LOGGER.info("budget_reopened userId={} budgetId={}", userId, budgetId);
+        return toResponse(reopened);
     }
 
     @Override

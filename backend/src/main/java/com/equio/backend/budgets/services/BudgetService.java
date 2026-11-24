@@ -22,6 +22,8 @@ public interface BudgetService {
 
     BudgetResponse closeBudget(Long userId, Long budgetId);
 
+    BudgetResponse reopenBudget(Long userId, Long budgetId);
+
     /**
      * Incrementa spentAmount del presupuesto asociado a la categoría del gasto.
      * Es llamado desde CreateMovementServiceImpl al registrar un movimiento de tipo EXPENSE.

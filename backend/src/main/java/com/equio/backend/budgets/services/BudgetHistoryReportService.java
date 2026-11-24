@@ -131,6 +131,8 @@ public class BudgetHistoryReportService {
         BigDecimal balance = totalIncome.subtract(totalExpenses);
         BigDecimal retainedSavings = totalIncome.subtract(totalExpenses).add(goalContributions).max(BigDecimal.ZERO);
         double savingsRate = percentage(retainedSavings, totalIncome);
+        BigDecimal budgetSavings = configuredSavings.add(remainingAmount).max(BigDecimal.ZERO);
+        double budgetSavingsRate = percentage(budgetSavings, budget.getTotalAmount());
 
         long periodDays = Math.max(1, ChronoUnit.DAYS.between(startDate, endDate) + 1);
         BigDecimal averageDailySpend = totalExpenses.divide(BigDecimal.valueOf(periodDays), 2, RoundingMode.HALF_UP);
@@ -192,6 +194,8 @@ public class BudgetHistoryReportService {
                 balance,
                 retainedSavings,
                 savingsRate,
+                budgetSavings,
+                budgetSavingsRate,
                 averageDailySpend,
                 peak,
                 mostExpensiveWeekday,

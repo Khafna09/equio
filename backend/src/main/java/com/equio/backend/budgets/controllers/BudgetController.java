@@ -310,4 +310,16 @@ public class BudgetController {
         var user = userService.requireAuthenticated(userDetails.getUsername());
         return ResponseEntity.ok(budgetService.closeBudget(user.getId(), id));
     }
+
+    @Operation(
+            summary = "Reabrir presupuesto cerrado",
+            description = "Revierte el cierre y su depósito en el pozo de ahorro siempre que el saldo siga disponible y no exista otro presupuesto activo en conflicto."
+    )
+    @PostMapping("/history/{id}/reopen")
+    public ResponseEntity<BudgetResponse> reopenBudget(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @PathVariable @Positive Long id) {
+        var user = userService.requireAuthenticated(userDetails.getUsername());
+        return ResponseEntity.ok(budgetService.reopenBudget(user.getId(), id));
+    }
 }

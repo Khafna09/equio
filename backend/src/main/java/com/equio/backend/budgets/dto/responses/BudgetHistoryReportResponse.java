@@ -29,6 +29,8 @@ public record BudgetHistoryReportResponse(
         BigDecimal balance,
         BigDecimal retainedSavings,
         double savingsRate,
+        BigDecimal budgetSavings,
+        double budgetSavingsRate,
         BigDecimal averageDailySpend,
         SpendingPeak highestSpendingDay,
         WeekdayInsight mostExpensiveWeekday,

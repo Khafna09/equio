@@ -55,6 +55,9 @@ class BudgetLifecycleTest {
         when(users.requireUser(1L)).thenReturn(user);
         when(repository.findByUserIdAndStatus(eq(1L), any())).thenAnswer(invocation ->
                 stored.stream().filter(b -> b.getStatus() == invocation.getArgument(1)).toList());
+        when(repository.findByUserIdAndStatusAndParentBudgetIsNull(eq(1L), any())).thenAnswer(invocation ->
+                stored.stream().filter(b -> b.getParentBudget() == null
+                        && b.getStatus() == invocation.getArgument(1)).toList());
         when(repository.findByUserIdAndStatusAndCategoryIsNull(eq(1L), any())).thenAnswer(invocation ->
                 stored.stream().filter(b -> b.getCategory() == null
                         && b.getStatus() == invocation.getArgument(1)).findFirst());
@@ -96,6 +99,13 @@ class BudgetLifecycleTest {
         assertTrue(service.getAllByUser(1L).isEmpty());
         assertEquals(2, service.getHistoryByUser(1L).size());
         assertEquals(BudgetStatus.CLOSED.name(), service.getById(1L, child.id()).status());
+
+        var reopened = service.reopenBudget(1L, first.id());
+        assertEquals(BudgetStatus.ACTIVE.name(), reopened.status());
+        assertEquals(BudgetStatus.ACTIVE.name(), service.getById(1L, child.id()).status());
+
+        service.closeBudget(1L, first.id());
+        assertTrue(service.getAllByUser(1L).isEmpty());
 
         var second = service.create(1L, request("2000", null, null));
         assertBalance("1760", "2000");
