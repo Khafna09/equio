@@ -105,7 +105,6 @@ export function DashboardPeriodSelector({
                 role="menuitem"
                 onClick={() => {
                   onCalendarPeriodChange(opt.value);
-                  onCalendarViewSelect();
                   setIsOpen(false);
                 }}
                 className={cn(

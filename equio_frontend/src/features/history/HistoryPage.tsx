@@ -205,7 +205,7 @@ function MovementList({
   };
 
   return (
-    <div className="flex-1 min-w-[300px] max-w-[400px] h-[calc(100vh-190px)] flex flex-col relative overflow-hidden rounded-3xl">
+    <div className="flex-1 min-w-[300px] max-w-[400px] h-[calc(100vh-190px)] flex flex-col relative">
       <div className="flex justify-between items-center mb-3 min-h-[32px] shrink-0">
         {headerContent ? (
           headerContent
