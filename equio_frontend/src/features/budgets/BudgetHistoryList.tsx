@@ -64,16 +64,29 @@ function SectionTitle({ children }: { children: ReactNode }) {
   return <h3 className="mb-4 text-base font-semibold text-neutral-900 dark:text-white">{children}</h3>;
 }
 
-export function BudgetHistoryList() {
-  const { historyBudgets: rawHistory, isHistoryLoading, historyError, refetchHistory, deleteBudget } = useBudgets();
+interface BudgetHistoryListProps {
+  initialSelectedBudgetId?: number | null;
+  onConsumeInitialSelection?: () => void;
+  onBudgetReopened?: () => void;
+}
+
+export function BudgetHistoryList({
+  initialSelectedBudgetId = null,
+  onConsumeInitialSelection,
+  onBudgetReopened,
+}: BudgetHistoryListProps = {}) {
+  const { historyBudgets: rawHistory, isHistoryLoading, historyError, refetchHistory, deleteBudget, reopenBudget } = useBudgets();
   const { formatCurrency } = useCurrency();
   const { t, language } = useI18n();
   const { user } = useAuth();
   const { formatTime } = useTimeFormat();
   const locale = language === 'es' ? es : enUS;
   const [selection, setSelection] = useState<{ userId: number; budgetId: number } | null>(null);
-  const selectedBudget = selection?.userId === user?.id
-    ? rawHistory.find((budget) => budget.id === selection?.budgetId) ?? null : null;
+  const activeBudgetId = selection && selection.userId === user?.id
+    ? selection.budgetId
+    : initialSelectedBudgetId;
+  const selectedBudget = activeBudgetId != null
+    ? rawHistory.find((budget) => budget.id === activeBudgetId) ?? null : null;
   const { data: report = null, isLoading: isLoadingReport, error: reportError, refetch: refetchReport } = useQuery({
     queryKey: privateQueryKey(user?.id, queryKeys.budgets.report(selectedBudget?.id ?? null)),
     queryFn: ({ signal }) => budgetsApi.getHistoryReport(selectedBudget!.id, signal),
@@ -82,6 +95,8 @@ export function BudgetHistoryList() {
   const [isDownloading, setIsDownloading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
+  const [isReopening, setIsReopening] = useState(false);
+  const [isReopenOpen, setIsReopenOpen] = useState(false);
   const [isMovementsOpen, setIsMovementsOpen] = useState(false);
   const [operationError, setActionError] = useState<string | null>(null);
   const actionError = operationError ?? (reportError
@@ -148,12 +163,32 @@ export function BudgetHistoryList() {
       await deleteBudget({ id: selectedBudget.id, cascade: true });
       setIsDeleteOpen(false);
       setSelection(null);
+      onConsumeInitialSelection?.();
       setIsMovementsOpen(false);
     } catch (error) {
       setActionError(getApiErrorMessage(error, t('budgets.historyDeleteError'), t));
       setIsDeleteOpen(false);
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  const handleReopen = async () => {
+    if (!selectedBudget) return;
+    setIsReopening(true);
+    setActionError(null);
+    try {
+      await reopenBudget(selectedBudget.id);
+      setIsReopenOpen(false);
+      setSelection(null);
+      onConsumeInitialSelection?.();
+      setIsMovementsOpen(false);
+      onBudgetReopened?.();
+    } catch (error) {
+      setActionError(getApiErrorMessage(error, t('budgets.reopenError'), t));
+      setIsReopenOpen(false);
+    } finally {
+      setIsReopening(false);
     }
   };
 
@@ -170,7 +205,7 @@ export function BudgetHistoryList() {
       <div className="space-y-8">
         <div className="flex flex-col gap-4 border-b border-neutral-200 pb-5 dark:border-neutral-700 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 items-center gap-3">
-            <Button variant="ghost" size="icon" onClick={() => { setSelection(null); setActionError(null); setIsMovementsOpen(false); }} aria-label={t('budgets.backToHistory')}>
+            <Button variant="ghost" size="icon" onClick={() => { setSelection(null); onConsumeInitialSelection?.(); setActionError(null); setIsMovementsOpen(false); }} aria-label={t('budgets.backToHistory')}>
               <ArrowLeft />
             </Button>
             <div className="min-w-0">
@@ -186,6 +221,9 @@ export function BudgetHistoryList() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2 self-end sm:self-auto">
+            <Button variant="outline" onClick={() => setIsReopenOpen(true)} icon={<RotateCw />}>
+              {t('budgets.reopenBudget')}
+            </Button>
             <Button variant="outline" onClick={() => setIsMovementsOpen(true)} disabled={!report} icon={<Rows3 />}>
               {t('budgets.viewAllMovements')}
             </Button>
@@ -229,6 +267,19 @@ export function BudgetHistoryList() {
           formatTime={formatTime}
           t={t}
         />
+
+        <Modal isOpen={isReopenOpen} onClose={() => !isReopening && setIsReopenOpen(false)} title={t('budgets.reopenBudgetTitle')}>
+          <div className="space-y-5 pt-2">
+            <div className="flex gap-3 rounded-xl border border-neutral-200/80 bg-neutral-50 p-4 text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900/50 dark:text-neutral-200">
+              <RotateCw className="mt-0.5 h-5 w-5 shrink-0 text-primary-600 dark:text-primary-400" />
+              <p className="text-sm leading-relaxed">{t('budgets.reopenBudgetWarning')}</p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setIsReopenOpen(false)} disabled={isReopening}>{t('common.cancel')}</Button>
+              <Button variant="primary" onClick={handleReopen} isLoading={isReopening}>{t('budgets.reopenBudget')}</Button>
+            </div>
+          </div>
+        </Modal>
 
         <Modal isOpen={isDeleteOpen} onClose={() => !isDeleting && setIsDeleteOpen(false)} title={t('budgets.deleteHistoryBudget')}>
           <div className="space-y-5 pt-2">
@@ -321,7 +372,7 @@ function BudgetHistoryDetail({ report, formatCurrency, formatDate, formatPercent
 
   const chartOption = {
     animationDuration: 500,
-    grid: { left: 10, right: 18, top: 20, bottom: 10, containLabel: true },
+    grid: { left: 10, right: 18, top: 20, bottom: 42, containLabel: true },
     tooltip: {
       trigger: 'axis',
       valueFormatter: (value: number | string) => formatCurrency(Number(value)),
@@ -335,7 +386,7 @@ function BudgetHistoryDetail({ report, formatCurrency, formatDate, formatPercent
       type: 'category',
       boundaryGap: false,
       data: report.timeline.map((point) => formatDate(point.date)),
-      axisLabel: { color: '#71717a', fontSize: 10, hideOverlap: true },
+      axisLabel: { color: '#71717a', fontSize: 10, hideOverlap: true, margin: 10 },
       axisLine: { lineStyle: { color: '#d4d4d8' } },
     },
     yAxis: {
@@ -373,6 +424,14 @@ function BudgetHistoryDetail({ report, formatCurrency, formatDate, formatPercent
         ? t('budgets.spentMoreThanPrevious', { percentage: report.comparison.expenseChangePercentage.toFixed(1) })
         : t('budgets.spentSameAsPrevious');
 
+  const fallbackBudgetSavings = Math.max(0, report.configuredSavings + report.remainingAmount);
+  const resolvedBudgetSavings = typeof report.budgetSavings === 'number'
+    ? report.budgetSavings
+    : fallbackBudgetSavings;
+  const resolvedBudgetSavingsRate = typeof report.budgetSavingsRate === 'number'
+    ? report.budgetSavingsRate
+    : (report.totalAmount > 0 ? (resolvedBudgetSavings / report.totalAmount) * 100 : 0);
+
   return (
     <div className="space-y-9">
       <section className={`flex items-start gap-4 rounded-lg border p-5 ${report.successful ? 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950/30' : 'border-rose-200 bg-rose-50 dark:border-rose-900 dark:bg-rose-950/30'}`}>
@@ -393,7 +452,18 @@ function BudgetHistoryDetail({ report, formatCurrency, formatDate, formatPercent
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <SummaryMetric icon={<ReceiptText />} label={t('budgets.spentOfTotal')} value={`${formatCurrency(report.totalSpent)} / ${formatCurrency(report.spendingLimit)}`} detail={`${formatPercent(report.spentPercentage)} ${t('budgets.consumed')}`} tone={report.successful ? 'success' : 'danger'} />
           <SummaryMetric icon={<Wallet />} label={t('budgets.periodIncome')} value={formatCurrency(report.totalIncome)} detail={t('budgets.inflow')} tone="success" />
-          <SummaryMetric icon={<PiggyBank />} label={t('budgets.realSavingsRate')} value={formatPercent(report.savingsRate)} detail={formatCurrency(report.retainedSavings)} tone="success" />
+          <SummaryMetric
+            icon={<PiggyBank />}
+            label={report.totalIncome > 0 ? t('budgets.realSavingsRate') : t('budgets.budgetSavingsRate')}
+            value={formatPercent(report.totalIncome > 0 ? report.savingsRate : resolvedBudgetSavingsRate)}
+            detail={report.totalIncome > 0
+              ? `${formatCurrency(report.retainedSavings)} · ${t('budgets.ofRecordedIncome')}`
+              : `${formatCurrency(resolvedBudgetSavings)} · ${t('budgets.budgetSavingsBreakdown', {
+                  reserved: formatCurrency(report.configuredSavings),
+                  unused: formatCurrency(report.remainingAmount),
+                })}`}
+            tone="success"
+          />
           <SummaryMetric icon={<Clock3 />} label={t('budgets.dailyAverage')} value={formatCurrency(report.averageDailySpend)} detail={t('budgets.perDay')} />
         </div>
       </section>

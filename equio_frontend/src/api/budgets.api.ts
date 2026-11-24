@@ -82,5 +82,10 @@ export const budgetsApi = {
   close: async (id: number) => {
     const response = await apiClient.patch<BudgetResponse>(`/budgets/${id}/close`);
     return response.data;
+  },
+
+  reopen: async (id: number) => {
+    const response = await apiClient.post<BudgetResponse>(`/budgets/history/${id}/reopen`);
+    return response.data;
   }
 };

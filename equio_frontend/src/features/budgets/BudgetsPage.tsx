@@ -28,6 +28,9 @@ import { BudgetDetachDialog, BudgetLinkDialog } from './BudgetLinkDialog';
 import { BudgetModeSelector } from './BudgetModeSelector';
 import { BudgetModeTransitionDialog } from './BudgetModeTransitionDialog';
 import { useProfile } from '../../hooks/useProfile';
+import { useAuth } from '../../contexts/authContextValue';
+import { BudgetClosureCelebrationModal } from './BudgetClosureCelebrationModal';
+import { useBudgetClosureCelebration } from './useBudgetClosureCelebration';
 interface SortableBudgetCardProps {
   budget: BudgetResponse;
   openMenuId: number | null;
@@ -92,8 +95,10 @@ function SortableBudgetCard({
 export function BudgetsPage() {
   const {
     budgets,
+    historyBudgets,
     capabilities,
     isLoading,
+    isHistoryLoading,
     error,
     refetch,
     deleteBudget,
@@ -105,6 +110,7 @@ export function BudgetsPage() {
     changeBudgetMode,
     isChangingBudgetMode,
   } = useBudgets();
+  const { user } = useAuth();
   const { profile, isLoading: isProfileLoading } = useProfile();
   const { formatCurrency: formatCurrencyHook } = useCurrency();
   const { t, language } = useI18n();
@@ -145,6 +151,8 @@ export function BudgetsPage() {
   const [isModeTransitionOpen, setIsModeTransitionOpen] = useState(false);
   const [resumeModeTransition, setResumeModeTransition] = useState(false);
   const [modeError, setModeError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'history'>('dashboard');
+  const [pendingReportBudgetId, setPendingReportBudgetId] = useState<number | null>(null);
   const dragSensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 8 },
@@ -272,13 +280,21 @@ export function BudgetsPage() {
     setResumeModeTransition(true);
     openDrawer(true);
   };
+  const { celebration, triggerManualCelebration, dismissCelebration } = useBudgetClosureCelebration({
+    userId: user?.id,
+    activeBudgets,
+    historyBudgets,
+    isLoaded: !isLoading && !isHistoryLoading,
+  });
+
   const handleCloseBudget = async () => {
     if (!budgetActionTarget || isProcessing) return;
     setActionError(null);
     setIsProcessing(true);
     try {
-      await closeBudget(budgetActionTarget.id);
+      const closed = await closeBudget(budgetActionTarget.id);
       setIsCloseModalOpen(false);
+      triggerManualCelebration(closed);
     } catch (error: unknown) {
       setActionError(getApiErrorMessage(error, t('budgets.actionError'), t));
     } finally {
@@ -335,7 +351,11 @@ export function BudgetsPage() {
         />
         {modeError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{modeError}</p>}
       </div>
-      <Tabs defaultValue="dashboard" className="w-full">
+      <Tabs
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value === 'history' ? 'history' : 'dashboard')}
+        className="w-full"
+      >
         <TabsList className="mb-6">
           <TabsTrigger value="dashboard">{t('budgets.dashboardTab')}</TabsTrigger>
           <TabsTrigger value="history">{t('budgets.historyTab')}</TabsTrigger>
@@ -611,7 +631,11 @@ export function BudgetsPage() {
           )}
         </TabsContent>
         <TabsContent value="history" className="mt-0">
-          <BudgetHistoryList />
+          <BudgetHistoryList
+            initialSelectedBudgetId={pendingReportBudgetId}
+            onConsumeInitialSelection={() => setPendingReportBudgetId(null)}
+            onBudgetReopened={() => setActiveTab('dashboard')}
+          />
         </TabsContent>
       </Tabs>
       <BudgetDrawer 
@@ -665,6 +689,18 @@ export function BudgetsPage() {
         onConfirmDelete={handleDeleteBudget}
         onConfirmDeleteSubBudget={handleDeleteSubBudget}
       />
+      {celebration && (
+        <BudgetClosureCelebrationModal
+          key={celebration.triggerKey}
+          celebration={celebration}
+          onClose={dismissCelebration}
+          onViewReport={(budgetId) => {
+            dismissCelebration();
+            setPendingReportBudgetId(budgetId);
+            setActiveTab('history');
+          }}
+        />
+      )}
     </div>
   );
 }

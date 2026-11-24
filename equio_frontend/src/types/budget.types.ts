@@ -151,6 +151,8 @@ export interface BudgetHistoryReport {
   balance: number;
   retainedSavings: number;
   savingsRate: number;
+  budgetSavings: number;
+  budgetSavingsRate: number;
   averageDailySpend: number;
   highestSpendingDay: { date: string; amount: number } | null;
   mostExpensiveWeekday: { dayOfWeek: string; amount: number; percentage: number } | null;

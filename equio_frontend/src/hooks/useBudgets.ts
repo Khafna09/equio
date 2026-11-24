@@ -74,6 +74,13 @@ export function useBudgets() {
     onSuccess: () => invalidateDomains(queryClient, ['budgets', 'dashboard', 'savings']),
   });
 
+  const reopenMutation = useMutation({
+    mutationFn: async (id: number) => {
+      return await budgetsApi.reopen(id);
+    },
+    onSuccess: () => invalidateDomains(queryClient, ['budgets', 'dashboard', 'savings']),
+  });
+
   const linkMutation = useMutation({
     mutationFn: ({ globalBudgetId, budgetId }: { globalBudgetId: number; budgetId: number }) =>
       budgetsApi.link(globalBudgetId, budgetId),
@@ -107,6 +114,7 @@ export function useBudgets() {
     updateBudget: updateMutation.mutateAsync,
     deleteBudget: deleteMutation.mutateAsync,
     closeBudget: closeMutation.mutateAsync,
+    reopenBudget: reopenMutation.mutateAsync,
     linkBudget: linkMutation.mutateAsync,
     detachBudget: detachMutation.mutateAsync,
     changeBudgetMode: modeMutation.mutateAsync,
