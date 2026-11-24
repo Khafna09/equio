@@ -1,10 +1,14 @@
-import { AlertTriangle, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { AlertTriangle, PiggyBank, Trash2 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Modal } from '../../components/ui/Modal';
 import { useCurrency } from '../../hooks/useCurrency';
 import { useI18n } from '../../i18n/i18nContextValue';
 import type { BudgetResponse } from '../../types/budget.types';
+import { getLocalStorageItem, setLocalStorageItem } from '../../utils/browserStorage';
 import { calculateBudgetSettlement } from '../../utils/budgetSettlement';
+
+const COMPACT_CLOSE_PROMPT_KEY = 'equio.budgets.compactClosePrompt';
 
 interface BudgetActionModalsProps {
   closeOpen: boolean;
@@ -44,6 +48,19 @@ export function BudgetActionModals({
   const { t } = useI18n();
   const { formatCurrency } = useCurrency();
   const settlementAmount = calculateBudgetSettlement(target);
+  const [isCompactClose, setIsCompactClose] = useState(
+    () => getLocalStorageItem(COMPACT_CLOSE_PROMPT_KEY) === 'true'
+  );
+  const [hideExplanationNextTime, setHideExplanationNextTime] = useState(false);
+
+  const handleConfirmClose = () => {
+    if (!isCompactClose && hideExplanationNextTime) {
+      setLocalStorageItem(COMPACT_CLOSE_PROMPT_KEY, 'true');
+      setIsCompactClose(true);
+      setHideExplanationNextTime(false);
+    }
+    onConfirmClose();
+  };
 
   return (
     <>
@@ -52,33 +69,51 @@ export function BudgetActionModals({
         onClose={() => !isProcessing && onCloseClose()}
         title={t('budgets.closePeriodNow')}
       >
-        <div className="mt-4">
-          <div className="flex items-start gap-4 p-4 bg-orange-50 dark:bg-orange-950/30 text-orange-900 dark:text-orange-100 border border-orange-200 dark:border-orange-900/60 rounded-xl mb-6">
-            <AlertTriangle className="w-6 h-6 shrink-0 mt-0.5 text-orange-600" />
-            <div className="text-sm">
-              <p className="font-semibold mb-1 text-base">{t('budgets.closeQuestion')}</p>
-              <p className="text-orange-800 dark:text-orange-200 opacity-90">
-                {target?.scope === 'INDEPENDENT_CATEGORY'
-                  ? t('budgets.closeIndependentDescription')
-                  : t('budgets.closeDescription')}
-              </p>
-              {settlementAmount > 0 && (
-                <p className="mt-3 rounded-lg bg-white/70 dark:bg-orange-950/50 px-3 py-2 font-semibold">
-                  {t('budgets.closeSavingsCredit', { amount: formatCurrency(settlementAmount) })}
+        <div className="mt-3">
+          <div className="rounded-xl border border-neutral-200/80 bg-neutral-50/90 p-4 dark:border-neutral-700/70 dark:bg-neutral-900/50">
+            <div className="flex items-start gap-3">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600/80 dark:text-amber-400" />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-neutral-900 dark:text-white">
+                  {t('budgets.closeQuestion')}
                 </p>
-              )}
+                {!isCompactClose && (
+                  <p className="mt-1.5 text-xs leading-relaxed text-neutral-600 dark:text-neutral-400">
+                    {target?.scope === 'INDEPENDENT_CATEGORY'
+                      ? t('budgets.closeIndependentDescription')
+                      : t('budgets.closeDescription')}
+                  </p>
+                )}
+              </div>
             </div>
+            {settlementAmount > 0 && (
+              <div className="mt-3 flex items-center gap-2 rounded-lg border border-emerald-200/70 bg-emerald-50/80 px-3 py-2 text-xs font-semibold text-emerald-800 dark:border-emerald-900/50 dark:bg-emerald-950/30 dark:text-emerald-200">
+                <PiggyBank className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>{t('budgets.closeSavingsCredit', { amount: formatCurrency(settlementAmount) })}</span>
+              </div>
+            )}
           </div>
-          {actionError && <p role="alert" className="mb-3 text-sm text-red-600 dark:text-red-400">{actionError}</p>}
-          <div className="flex justify-end gap-3 pt-2">
-            <Button variant="secondary" disabled={isProcessing} onClick={onCloseClose}>
+          {!isCompactClose && (
+            <label className="mt-3 flex cursor-pointer select-none items-center gap-2 text-xs text-neutral-500 dark:text-neutral-400">
+              <input
+                type="checkbox"
+                checked={hideExplanationNextTime}
+                onChange={(e) => setHideExplanationNextTime(e.target.checked)}
+                disabled={isProcessing}
+                className="h-3.5 w-3.5 rounded border-neutral-300 text-primary-600 focus:ring-primary-500 dark:border-neutral-600 dark:bg-neutral-800"
+              />
+              <span>{t('budgets.closeHideExplanation')}</span>
+            </label>
+          )}
+          {actionError && <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">{actionError}</p>}
+          <div className="mt-5 flex justify-end gap-3">
+            <Button variant="outline" disabled={isProcessing} onClick={onCloseClose}>
               {t('common.cancel')}
             </Button>
             <Button
               variant="primary"
-              className="bg-orange-500 hover:bg-orange-600 focus:ring-orange-500 border-none shadow-sm shadow-orange-500/20"
               isLoading={isProcessing}
-              onClick={onConfirmClose}
+              onClick={handleConfirmClose}
             >
               {t('budgets.closeBudget')}
             </Button>

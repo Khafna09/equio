@@ -2,6 +2,7 @@ import React from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/classNames';
+import { useI18n } from '../../i18n/i18nContextValue';
 import type { TriggerRect } from '../../hooks/useSharedElementModal';
 
 interface ModalProps {
@@ -26,6 +27,7 @@ export function Modal({
   ,
   isDeemphasized = false,
 }: ModalProps) {
+  const { t } = useI18n();
 
   // Calculate shared element transform offset relative to screen center
   const getSharedTransform = () => {
@@ -115,7 +117,8 @@ export function Modal({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="p-2 text-neutral-400 hover:text-neutral-700 dark:hover:text-white bg-neutral-50 dark:bg-neutral-700/60 hover:bg-neutral-100 dark:hover:bg-neutral-700 rounded-full transition-colors"
+                  aria-label={t('common.close')}
+                  className="p-2 text-neutral-500 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white bg-neutral-100/80 hover:bg-neutral-200/90 dark:bg-neutral-700/50 dark:hover:bg-neutral-600/80 rounded-full transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
                 </button>
