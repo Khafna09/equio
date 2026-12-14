@@ -41,13 +41,14 @@ public class ProductionDatabasePermissionsCheck {
         Integer protectedTables = jdbc.queryForObject("""
                 select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
                 where n.nspname = 'public' and c.relname in
-                    ('categories', 'movements', 'budgets', 'saving_goals', 'savings_pools', 'savings_pool_transactions')
+                    ('categories', 'movements', 'budgets', 'saving_goals', 'savings_pools', 'savings_pool_transactions',
+                     'email_expense_drafts', 'postal_email_deliveries')
                   and c.relrowsecurity and c.relforcerowsecurity
                   and pg_get_userbyid(c.relowner) <> current_user
                 """, Integer.class);
         Boolean encrypted = jdbc.queryForObject(
                 "select ssl from pg_stat_ssl where pid = pg_backend_pid()", Boolean.class);
-        if (!rlsEnabled || !Boolean.TRUE.equals(safeRole) || protectedTables == null || protectedTables != 6) {
+        if (!rlsEnabled || !Boolean.TRUE.equals(safeRole) || protectedTables == null || protectedTables != 8) {
             throw new IllegalStateException("Production requires a limited runtime role and forced tenant RLS");
         }
         if (!Boolean.TRUE.equals(encrypted) && !Boolean.TRUE.equals(jdbc.execute(

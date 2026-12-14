@@ -3,6 +3,10 @@ import java.sql.*;
 import java.util.*;
 
 public class DatabaseSecurityCheck {
+    private static final List<String> TENANT_TABLES = List.of(
+            "categories", "movements", "budgets", "saving_goals", "savings_pools",
+            "savings_pool_transactions", "email_expense_drafts", "postal_email_deliveries");
+
     public static void main(String[] args) throws Exception {
         Map<String, String> env = readEnv(
                 args.length == 0 ? Path.of(".env") : Path.of(args[0]));
@@ -27,23 +31,14 @@ public class DatabaseSecurityCheck {
             }
 
             try (PreparedStatement rls = admin.prepareStatement(
-                    "select count(*) from pg_class "
-                            + "where relname = any (?) "
+                    "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace "
+                            + "where n.nspname = 'public' and relname = any (?) "
                             + "and relrowsecurity and relforcerowsecurity")) {
-                Array tables = admin.createArrayOf(
-                        "text",
-                        new String[]{
-                                "categories",
-                                "movements",
-                                "budgets",
-                                "saving_goals",
-                                "savings_pools",
-                                "savings_pool_transactions"
-                        });
+                Array tables = admin.createArrayOf("text", TENANT_TABLES.toArray());
                 rls.setArray(1, tables);
                 try (ResultSet result = rls.executeQuery()) {
                     result.next();
-                    require(result.getInt(1) == 6,
+                    require(result.getInt(1) == TENANT_TABLES.size(),
                             "RLS is not forced on all tenant tables");
                 }
             }
@@ -70,11 +65,7 @@ public class DatabaseSecurityCheck {
             }
             statement.execute(
                     "select set_config('app.current_user_id', '-1', false)");
-            for (String table : List.of(
-                    "categories",
-                    "movements",
-                    "budgets",
-                    "saving_goals", "savings_pools", "savings_pool_transactions")) {
+            for (String table : TENANT_TABLES) {
                 try (ResultSet result = statement.executeQuery(
                         "select count(*) from " + table)) {
                     result.next();

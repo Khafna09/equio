@@ -29,7 +29,19 @@ try {
     $protected = Invoke-PgScalar "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('categories','movements','budgets','saving_goals','savings_pools','savings_pool_transactions') and c.relrowsecurity and c.relforcerowsecurity"
     $version = Invoke-PgScalar 'select version from flyway_schema_history where success order by installed_rank desc limit 1'
     if ($protected -ne '6' -or [int]$version -lt 14) { throw 'Restored schema/RLS verification failed' }
-    Write-Output "Restore complete: schema V$version, six tables with forced RLS. Reapply runtime grants and run security checks before switching traffic."
+    $mailRls = Invoke-PgScalar @'
+select count(*) from (
+    values ('email_expense_drafts', 'V18__create_email_expense_drafts.sql', 'V20__create_email_expense_drafts.sql'),
+           ('postal_email_deliveries', 'V19__create_postal_delivery_queue.sql', 'V21__create_postal_delivery_queue.sql')
+) as mail(tab, legacy, integrated)
+where exists (select 1 from public.flyway_schema_history h where h.success and h.script in (mail.legacy, mail.integrated))
+  and not exists (
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = mail.tab and c.relrowsecurity and c.relforcerowsecurity
+  )
+'@
+    if ($mailRls -ne '0') { throw 'Restored email intake tables are missing forced RLS' }
+    Write-Output "Restore complete: schema V$version, required tables with forced RLS. Reapply runtime grants and run security checks before switching traffic."
 } finally {
     Remove-MaintenanceTemp $temp $plain
 }

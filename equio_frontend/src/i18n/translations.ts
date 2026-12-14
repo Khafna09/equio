@@ -480,6 +480,15 @@ export const translations = {
     },
     history: {
       loadMore: 'Cargar más movimientos',
+      emailDrafts: {
+        title: 'Borradores de correo',
+        loading: 'Cargando borradores…',
+        error: 'No se pudo completar la solicitud.',
+        empty: 'No hay borradores pendientes.',
+        review: 'Correos que requieren revisión: {count}',
+        approve: 'Aprobar',
+        discard: 'Descartar',
+      },
       title: 'Movimientos',
       subtitle: 'Rastrea y filtra tu historial financiero. Arrastra o haz clic en un filtro para crear nuevas columnas.',
       day: 'Día: {date}',
@@ -1048,6 +1057,15 @@ export const translations = {
     },
     history: {
       loadMore: 'Load more movements',
+      emailDrafts: {
+        title: 'Email drafts',
+        loading: 'Loading drafts…',
+        error: 'Could not complete the request.',
+        empty: 'No pending drafts.',
+        review: 'Emails needing review: {count}',
+        approve: 'Approve',
+        discard: 'Discard',
+      },
       title: 'Movements',
       subtitle: 'Track and filter your financial history. Drag or click a filter to create new columns.',
       day: 'Day: {date}',

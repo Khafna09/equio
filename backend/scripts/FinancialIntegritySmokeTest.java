@@ -83,7 +83,16 @@ public class FinancialIntegritySmokeTest {
         expect(send("PUT", "/movements/" + expense, movement("900", today.atStartOfDay())), 409);
         expect(send("DELETE", "/movements/" + expense, null), 409);
         expect(send("POST", "/movements", expenseBody), 409);
-        expect(send("DELETE", "/budgets/" + global + "?cascade=true", null), 409);
+        expect(other.send("POST", "/budgets/history/" + global + "/reopen", null), 404);
+        expect(send("POST", "/budgets/history/" + global + "/reopen", null), 200);
+        require(number(expect(send("GET", "/savings/pool", null), 200).body(), "balance").signum() == 0,
+                "Reopening did not reverse the first settlement");
+        expect(send("PATCH", "/budgets/" + global + "/close", null), 200);
+        require(number(expect(send("GET", "/savings/pool", null), 200).body(), "balance").compareTo(new BigDecimal("800")) == 0,
+                "Closing again did not credit exactly one settlement");
+        expect(send("GET", "/budgets/history/" + global + "/report", null), 200);
+        require(expect(send("GET", "/budgets/history/" + global + "/report.pdf", null), 200)
+                .body().startsWith("%PDF-"), "Closed budget report did not return a PDF");
         expect(send("POST", "/budgets", budget("1000", today.minusDays(1), today.plusDays(10), null, null)), 409);
 
         long next = id(expect(send("POST", "/budgets", budget("1000", today, today.plusDays(10), null, null)), 201));
@@ -97,6 +106,11 @@ public class FinancialIntegritySmokeTest {
         String startAt = URLEncoder.encode(string(dashboard, "accountingStartAt"), java.nio.charset.StandardCharsets.UTF_8);
         String recent = expect(send("GET", "/movements?startDate=" + today + "&endDate=" + today.plusDays(10) + "&startAt=" + startAt, null), 200).body();
         require(!recent.contains("\"id\":" + expense + ","), "Recent movements include the closed cycle");
+        expect(send("POST", "/budgets/history/" + global + "/reopen", null), 409);
+        expect(send("DELETE", "/budgets/" + global + "?cascade=true", null), 204);
+        require(number(expect(send("GET", "/savings/pool", null), 200).body(), "balance").signum() == 0,
+                "Deleting the closed budget did not reverse the remaining settlement");
+        expect(send("GET", "/movements/" + expense, null), 200);
 
         long goal = id(expect(send("POST", "/savings", "{\"name\":\"Trip\",\"targetAmount\":500}"), 201));
         expect(send("POST", "/savings/" + goal + "/fund", "{\"amount\":50,\"operation\":\"ADD\"}"), 200);

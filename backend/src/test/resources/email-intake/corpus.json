@@ -1,0 +1,263 @@
+[
+  {
+    "id": "corp-001",
+    "subject": "Notificación de compra aprobada - Tarjeta terminación 0042",
+    "body": "Hola,\n\nSe registró una compra aprobada en Comercio El Faro el 2026-11-04 a las 11:18.\nMonto: 42.75 USD\nTarjeta: **** 0042\nEstado: Compra exitosa\n\nGracias por usar Banco Nube.",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "42.75",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-002",
+    "subject": "Recibo de compra / Purchase receipt - Mercado Roble",
+    "body": "Gracias por tu compra / Thank you for your purchase.\n\nComercio / Merchant: Mercado Roble\nFecha / Date: 2026-11-05\nTotal pagado / Total paid: 68.40 USD\nMétodo / Method: Tarjeta Brisa **** 0088\nEstado / Status: Pagado / Paid",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "68.40",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-003",
+    "subject": "Pago con código QR confirmado en Farmacia Sauce",
+    "body": "Tu pago desde Billetera Trébol fue completado.\n\nComercio: Farmacia Sauce\nFecha: 2026-11-06 16:40\nImporte debitado: 540.00 MXN\nReferencia interna: TRB-000319",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "540.00",
+    "currency": "MXN",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-004",
+    "subject": "Comprobante de factura pagada - Energía Norteña",
+    "body": "Confirmamos que recibimos el pago completo de tu factura de electricidad.\n\nProveedor: Energía Norteña\nPeriodo: Octubre 2026\nFecha de pago: 2026-11-07\nTotal pagado: 89.20 USD\nEstado: Pagado",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "89.20",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-005",
+    "subject": "Recibo pagado / Paid receipt - Agua del Valle",
+    "body": "Tu factura de servicio de agua ha sido pagada exitosamente / Your water utility bill has been paid.\n\nEntidad / Provider: Agua del Valle\nFecha de pago / Payment date: 2026-11-08\nValor pagado / Amount paid: 115000.00 COP\nEstado / Status: Pagado / Paid",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "115000.00",
+    "currency": "COP",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-006",
+    "subject": "Alerta Banco Nube: compra en Cafetería Piedra Azul",
+    "body": "Movimiento aprobado con tu tarjeta terminación 0042.\n\nEstablecimiento: Cafetería Piedra Azul\nFecha y hora: 2026-11-10 14:22\nMonto cargado: 34.50 USD\nTipo: Compra presencial",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "34.50",
+    "currency": "USD",
+    "matchGroup": "op-piedra-azul-20261110"
+  },
+  {
+    "id": "corp-007",
+    "subject": "Tu recibo de Cafetería Piedra Azul / Your receipt",
+    "body": "Cafetería Piedra Azul\nComprobante de consumo / Consumption receipt\n\nFecha / Date: 2026-11-10 14:23\nTotal pagado / Total paid: 34.50 USD\nPago con tarjeta terminación 0042.",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "34.50",
+    "currency": "USD",
+    "matchGroup": "op-piedra-azul-20261110"
+  },
+  {
+    "id": "corp-008",
+    "subject": "Compra aprobada en Librería Horizonte",
+    "body": "Banco Nube te informa una compra aprobada.\n\nComercio: Librería Horizonte\nFecha y hora: 2026-11-10 19:05\nMonto: 34.50 USD\nTarjeta: **** 0042\nEstado: Aprobada",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "34.50",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-009",
+    "subject": "Cargo confirmado Tarjeta Brisa - Supermercado Sol de Oro",
+    "body": "Se ha realizado un cargo en tu Tarjeta Brisa **** 0088.\n\nComercio: Supermercado Sol de Oro\nFecha: 2026-11-14 09:15\nImporte: 127.80 EUR",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "127.80",
+    "currency": "EUR",
+    "matchGroup": "op-sol-oro-20261114"
+  },
+  {
+    "id": "corp-010",
+    "subject": "Factura electrónica / Electronic receipt - Supermercado Sol de Oro",
+    "body": "Supermercado Sol de Oro\nFecha / Date: 2026-11-14 09:16\nDetalle: Compra de despensa semanal\nTotal cobrado / Amount charged: 127.80 EUR\nTarjeta / Card: **** 0088",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "127.80",
+    "currency": "EUR",
+    "matchGroup": "op-sol-oro-20261114"
+  },
+  {
+    "id": "corp-011",
+    "subject": "Compra rechazada en Tienda Roble",
+    "body": "Banco Nube informa que tu intento de compra fue rechazado.\n\nComercio: Tienda Roble\nFecha: 2026-11-11 10:04\nMonto intentado: 79.00 USD\nMotivo: Fondos insuficientes en cuenta **** 0019\nNo se realizó ningún cargo.",
+    "expectedOutcome": "IGNORE",
+    "amount": "79.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-012",
+    "subject": "Intento declinado / Declined purchase - Tarjeta Brisa",
+    "body": "Notificación de intento rechazado / Declined attempt notice.\n\nComercio / Merchant: Electrónica Bruma\nMonto / Amount: 210.00 USD\nTarjeta / Card: **** 0088\nEstado / Status: Rechazada por validación de seguridad. No se efectuó cobro.",
+    "expectedOutcome": "IGNORE",
+    "amount": "210.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-013",
+    "subject": "Preautorización temporal registrada - Hotel Bruma",
+    "body": "Se registró una preautorización temporal de garantía en Hotel Bruma.\n\nFecha: 2026-11-12\nMonto retenido: 180.00 USD\nTarjeta: **** 0042\nNota: Esta retención temporal no constituye un cargo definitivo.",
+    "expectedOutcome": "IGNORE",
+    "amount": "180.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-014",
+    "subject": "Preautorización / Temporary hold - Alquiler Brisa",
+    "body": "Se aplicó una retención temporal como depósito de garantía / A temporary security hold was placed.\n\nComercio / Merchant: Alquiler Brisa\nMonto retenido / Hold amount: 150.00 EUR\nNo es un cargo definitivo / Not a final charge.",
+    "expectedOutcome": "IGNORE",
+    "amount": "150.00",
+    "currency": "EUR",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-015",
+    "subject": "Aviso de próximo vencimiento - Energía Norteña",
+    "body": "Recordatorio: tu factura mensual de electricidad vence el 2026-11-25.\n\nProveedor: Energía Norteña\nValor a pagar: 94.10 USD\nEstado actual: Pendiente de pago. Aún no se ha registrado ningún abono.",
+    "expectedOutcome": "IGNORE",
+    "amount": "94.10",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-016",
+    "subject": "Recordatorio de pago / Payment due notice - Internet Ventana",
+    "body": "Tu estado de cuenta está próximo a vencer / Your statement is due soon.\n\nProveedor / Provider: Internet Ventana\nFecha límite / Due date: 2026-11-28\nTotal por pagar / Amount due: 650.00 MXN\nEstado / Status: Sin pagar / Unpaid",
+    "expectedOutcome": "IGNORE",
+    "amount": "650.00",
+    "currency": "MXN",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-017",
+    "subject": "Tu código de verificación de Banco Nube",
+    "body": "Usa el código de un solo uso 482910 para confirmar tu inicio de sesión.\n\nEste código vence en 5 minutos. Si no solicitaste este acceso, ignora este mensaje.",
+    "expectedOutcome": "IGNORE",
+    "amount": null,
+    "currency": null,
+    "matchGroup": null
+  },
+  {
+    "id": "corp-018",
+    "subject": "Oferta de fin de semana / Weekend promotion - Tienda Roble",
+    "body": "¡Aprovecha hasta 30% de descuento en artículos seleccionados este fin de semana! / Enjoy up to 30% off selected items this weekend.\n\nPresenta el cupón ROBLE30 en caja.",
+    "expectedOutcome": "IGNORE",
+    "amount": null,
+    "currency": null,
+    "matchGroup": null
+  },
+  {
+    "id": "corp-019",
+    "subject": "Pago aplicado a tu Tarjeta Brisa",
+    "body": "Banco Nube confirma el abono aplicado a tu tarjeta de crédito.\n\nCuenta origen: Cuenta corriente **** 0019\nTarjeta destino: Tarjeta Brisa **** 0088\nMonto pagado a la tarjeta: 450.00 USD\nFecha: 2026-11-15",
+    "expectedOutcome": "CARD_PAYMENT_REVIEW",
+    "amount": "450.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-020",
+    "subject": "Pago de tarjeta recibido / Card payment received - Tarjeta Brisa",
+    "body": "Recibimos el pago de tu estado de cuenta / We received your credit card statement payment.\n\nTarjeta / Card: **** 0088\nMonto abonado / Payment amount: 3200.00 MXN\nFecha / Date: 2026-11-16",
+    "expectedOutcome": "CARD_PAYMENT_REVIEW",
+    "amount": "3200.00",
+    "currency": "MXN",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-021",
+    "subject": "Reembolso acreditado en tu Tarjeta Brisa",
+    "body": "Confirmamos que el reembolso de Tienda Roble ya fue acreditado en tu saldo.\n\nComercio: Tienda Roble\nMonto acreditado: 58.00 USD\nTarjeta: **** 0088\nEstado: Reembolso completado",
+    "expectedOutcome": "REFUND_REVIEW",
+    "amount": "58.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-022",
+    "subject": "Reembolso completado / Refund completed - Clínica Mirador",
+    "body": "Tu devolución fue procesada y depositada / Your refund has been processed and credited.\n\nEntidad / Entity: Clínica Mirador\nMonto devuelto / Refunded amount: 95.00 EUR\nEstado / Status: Completado / Completed",
+    "expectedOutcome": "REFUND_REVIEW",
+    "amount": "95.00",
+    "currency": "EUR",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-023",
+    "subject": "Reembolso aprobado en proceso - Tienda Roble",
+    "body": "Tu solicitud de devolución fue aprobada, pero el abono todavía no se ha ejecutado.\n\nComercio: Tienda Roble\nMonto aprobado: 58.00 USD\nEstado: Aprobado, pendiente de acreditación (puede demorar de 5 a 7 días hábiles).",
+    "expectedOutcome": "IGNORE",
+    "amount": "58.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-024",
+    "subject": "Movimiento en Billetera Trébol por 75.00 USD",
+    "body": "Se registró una transferencia en Billetera Trébol asociada a @contacto_demo.\n\nMonto: 75.00 USD\nFecha: 2026-11-17\nReferencia: TRF-000812\nConsulta tu historial para confirmar si corresponde a un envío, un cobro recibido o un traspaso propio.",
+    "expectedOutcome": "NEEDS_REVIEW",
+    "amount": "75.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-025",
+    "subject": "Confirmación de compra en Comercio El Faro por 112.00 USD",
+    "body": "Resumen de tu operación en Comercio El Faro.\n\nSubtotal reportado: 112.00 USD\nCargo final informado: 128.50 USD\nFecha: 2026-11-18\nVerifica el monto definitivo en tu estado de cuenta.",
+    "expectedOutcome": "NEEDS_REVIEW",
+    "amount": null,
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "corp-026",
+    "subject": "Comprobante / Receipt - Estudio Laurel (85.00 EUR)",
+    "body": "Gracias por tu pago en Estudio Laurel / Thank you for your payment.\n\nTotal mostrado en factura: 85.00 EUR\nCargo registrado en notificación: 85.00 USD\nFecha / Date: 2026-11-18",
+    "expectedOutcome": "NEEDS_REVIEW",
+    "amount": "85.00",
+    "currency": null,
+    "matchGroup": null
+  },
+  {
+    "id": "corp-027",
+    "subject": "Aviso de cargo en Librería Horizonte: 40.00 EUR",
+    "body": "Detalle de compra en Librería Horizonte.\n\nImporte original: 40.00 EUR\nMonto debitado indicado: 44.50 USD\nFecha: 2026-11-19",
+    "expectedOutcome": "NEEDS_REVIEW",
+    "amount": null,
+    "currency": null,
+    "matchGroup": null
+  },
+  {
+    "id": "corp-028",
+    "subject": "Comprobante adjunto de Banco Nube",
+    "body": "Hola,\n\nAdjuntamos el archivo PDF con el detalle de tu movimiento reciente. Por seguridad, el importe, la moneda y el comercio figuran únicamente dentro del documento adjunto.",
+    "expectedOutcome": "UNSUPPORTED",
+    "amount": null,
+    "currency": null,
+    "matchGroup": null
+  },
+  {
+    "id": "corp-029",
+    "subject": "Tu factura en archivo adjunto / Attached invoice - Comercio El Faro",
+    "body": "El resumen de esta operación se encuentra únicamente en la imagen y el PDF adjuntos / The operation summary is only inside the attached image and PDF.\n\nNo hay desglose textual en el cuerpo del correo.",
+    "expectedOutcome": "UNSUPPORTED",
+    "amount": null,
+    "currency": null,
+    "matchGroup": null
+  }
+]

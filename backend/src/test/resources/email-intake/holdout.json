@@ -1,0 +1,38 @@
+[
+  {
+    "id": "holdout-001",
+    "subject": "[ALTIPLANO-COOP] OP=COMPRA/PURCHASE | STATUS=LIQUIDADA/SETTLED",
+    "body": "EMISOR=Cooperativa Altiplano | CANAL=TARJETA_0091 | COMERCIO=Panadería Cedro | MONTO=64.20 | MONEDA=USD | FECHA=2026-11-19 | ESTADO=LIQUIDADA/SETTLED",
+    "expectedOutcome": "EXPENSE_DRAFT",
+    "amount": "64.20",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "holdout-002",
+    "subject": "[ALTIPLANO-COOP] OP=PREAUTORIZACION/PREAUTH | STATUS=RETENIDO/HOLD",
+    "body": "EMISOR=Cooperativa Altiplano | CANAL=TARJETA_0091 | COMERCIO=Posada Sierra | MONTO=120.00 | MONEDA=USD | FECHA=2026-11-19 | NOTA=RETENCION_TEMPORAL/TEMPORARY_HOLD",
+    "expectedOutcome": "IGNORE",
+    "amount": "120.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "holdout-003",
+    "subject": "[ALTIPLANO-COOP] OP=PAGO_TARJETA/CARD_PAYMENT | STATUS=APLICADO/APPLIED",
+    "body": "EMISOR=Cooperativa Altiplano | ORIGEN=CUENTA_0027 | DESTINO=TARJETA_0091 | MONTO=280.00 | MONEDA=USD | FECHA=2026-11-20 | ESTADO=APLICADO/APPLIED",
+    "expectedOutcome": "CARD_PAYMENT_REVIEW",
+    "amount": "280.00",
+    "currency": "USD",
+    "matchGroup": null
+  },
+  {
+    "id": "holdout-004",
+    "subject": "[ALTIPLANO-COOP] EVIDENCIA=SOLO_ADJUNTO/ATTACHMENT_ONLY",
+    "body": "EMISOR=Cooperativa Altiplano | DETALLE=OMITIDO_EN_TEXTO/OMITTED_FROM_BODY | ADJUNTO=COMPROBANTE_CIFRADO.PDF",
+    "expectedOutcome": "UNSUPPORTED",
+    "amount": null,
+    "currency": null,
+    "matchGroup": null
+  }
+]

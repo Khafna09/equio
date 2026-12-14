@@ -14,20 +14,20 @@ class ProductionDatabasePermissionsCheckTest {
             + "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&channelBinding=require";
     @Test
     void acceptsVerifiedTlsAndLimitedRole() {
-        var jdbc = configured(true, true, 6);
+        var jdbc = configured(true, true, 8);
         assertDoesNotThrow(() -> new ProductionDatabasePermissionsCheck(jdbc, true).validate());
     }
 
     @Test
     void rejectsUnsafeRolesMissingRlsAndUnencryptedConnections() {
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(false, true, 6), true).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(false, true, 8), true).validate());
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(true, false, 6), true).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(true, false, 8), true).validate());
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 5), true).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 7), true).validate());
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 6), false).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 8), false).validate());
     }
 
     @Test
@@ -48,7 +48,7 @@ class ProductionDatabasePermissionsCheckTest {
 
     @SuppressWarnings("unchecked")
     private JdbcTemplate behindProxy(String url) throws Exception {
-        var jdbc = configured(true, false, 6);
+        var jdbc = configured(true, false, 8);
         Connection connection = mock(Connection.class);
         DatabaseMetaData metadata = mock(DatabaseMetaData.class);
         when(connection.getMetaData()).thenReturn(metadata);

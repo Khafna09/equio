@@ -128,7 +128,7 @@ jobs:
       - name: Verify cycles and query limits against real PostgreSQL
         env:
           TEST_PG_JOBS: "true"
-        run: bash ./mvnw --batch-mode test -Dtest=BudgetCyclePostgresTest,DatabaseLimitsPostgresTest,MovementPaginationPostgresTest
+        run: bash ./mvnw --batch-mode test -Dtest=BudgetCyclePostgresTest,DatabaseLimitsPostgresTest,MovementPaginationPostgresTest,EmailIntakePostgresTest
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -167,6 +167,7 @@ jobs:
         env:
           E2E_BASE_URL: http://localhost:5178
           E2E_API_BASE_URL: http://localhost:8081/api/v1
+          VITE_EMAIL_DRAFTS_ENABLED: "true"
         run: npm run test:e2e
       - name: Print API log on failure
         if: failure()

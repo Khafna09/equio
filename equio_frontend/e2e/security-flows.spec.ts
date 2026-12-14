@@ -75,6 +75,35 @@ test('uncategorized movement can be created, edited from dashboard and removed',
   await expect(page.getByText('E2E movimiento caf\u00e9', { exact: true })).toHaveCount(0);
 });
 
+test('email pilot shows a draft and preserves its fields on approval', async ({ page }) => {
+  test.skip(process.env.VITE_EMAIL_DRAFTS_ENABLED !== 'true', 'Pilot flag must be enabled');
+  const draft = {
+    id: randomUUID(),
+    amount: 42.75,
+    currency: 'PEN',
+    occurredAt: '2025-01-10T10:30:00',
+    description: 'Correo de prueba',
+  };
+  let approved = false;
+  await page.route('**/expense-drafts/review-count', (route) => route.fulfill({ json: { count: 1 } }));
+  await page.route('**/expense-drafts', (route) => route.fulfill({ json: approved ? [] : [draft] }));
+  await page.route(`**/expense-drafts/${draft.id}/approve`, async (route) => {
+    approved = true;
+    await route.fulfill({ json: { movementId: 1 } });
+  });
+  await signIn(page);
+  await page.goto('/history');
+  await page.getByRole('button', { name: 'Borradores de correo' }).click();
+  await expect(page.getByText(draft.description)).toBeVisible();
+  await expect(page.getByText('Correos que requieren revisión: 1')).toBeVisible();
+  const approval = page.waitForRequest((request) => request.url().endsWith(`/${draft.id}/approve`));
+  await page.getByRole('button', { name: 'Aprobar', exact: true }).click();
+  expect((await approval).postDataJSON()).toEqual({
+    amount: draft.amount, date: draft.occurredAt, description: draft.description,
+  });
+  await expect(page.getByText('No hay borradores pendientes.')).toBeVisible();
+});
+
 test('tabs serialize refresh, synchronize account changes and logout without Web Storage tokens', async ({ page, context }) => {
   await signIn(page);
   const other = await context.newPage();
