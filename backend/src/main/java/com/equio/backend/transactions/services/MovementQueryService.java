@@ -5,13 +5,17 @@ import com.equio.backend.transactions.entities.Movement;
 import com.equio.backend.transactions.entities.enums.MovementType;
 import com.equio.backend.transactions.entities.enums.MovementSource;
 import com.equio.backend.transactions.repositories.MovementRepository;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class MovementQueryService {
@@ -115,6 +119,66 @@ public class MovementQueryService {
             this(id, amount, type, description, date, categoryId, categoryName, categoryColor,
                     categoryIcon, MovementSource.MANUAL, null, null);
         }
+    }
+
+    @Transactional(readOnly = true)
+    public List<RadarExpenseRow> findRadarExpenses(
+            Long userId,
+            LocalDateTime startInclusive,
+            LocalDateTime endExclusive,
+            LocalDateTime beforeDate,
+            Long beforeId,
+            int limit
+    ) {
+        if (limit < 1 || limit > 2001) {
+            throw new IllegalArgumentException("Radar query limit must be between 1 and 2001");
+        }
+        var page = PageRequest.of(0, limit);
+        List<Object[]> rows = beforeDate == null
+                ? movementRepository.findRadarExpenseProjections(userId, startInclusive, endExclusive, page)
+                : movementRepository.findRadarExpenseProjectionsBefore(
+                        userId, startInclusive, endExclusive, beforeDate, beforeId, page);
+        return rows.stream().map(MovementQueryService::toRadarRow).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<Long, RadarExpenseRow> findRadarMovementsByIds(Long userId, Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, RadarExpenseRow> byId = new LinkedHashMap<>();
+        for (Object[] row : movementRepository.findRadarMovementProjectionsByIds(userId, ids)) {
+            RadarExpenseRow mapped = toRadarRow(row);
+            byId.put(mapped.id(), mapped);
+        }
+        return byId;
+    }
+
+    private static RadarExpenseRow toRadarRow(Object[] row) {
+        return new RadarExpenseRow(
+                (Long) row[0],
+                ((Number) row[1]).longValue(),
+                (LocalDateTime) row[2],
+                (BigDecimal) row[3],
+                (MovementType) row[4],
+                (MovementSource) row[5],
+                (String) row[6],
+                (Long) row[7],
+                (String) row[8]
+        );
+    }
+
+    public record RadarExpenseRow(
+            Long id,
+            long version,
+            LocalDateTime date,
+            BigDecimal amount,
+            MovementType type,
+            MovementSource source,
+            String description,
+            Long categoryId,
+            String categoryName
+    ) {
     }
 
     public record CategoryExpenseSnapshot(

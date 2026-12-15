@@ -5,7 +5,10 @@ import java.util.*;
 public class DatabaseSecurityCheck {
     private static final List<String> TENANT_TABLES = List.of(
             "categories", "movements", "budgets", "saving_goals", "savings_pools",
-            "savings_pool_transactions", "email_expense_drafts", "postal_email_deliveries");
+            "savings_pool_transactions", "email_expense_drafts", "postal_email_deliveries",
+            "radar_preferences", "radar_pattern_states", "radar_pattern_exclusions",
+            "radar_semantic_decisions", "radar_evaluations", "radar_notifications",
+            "radar_notification_items", "radar_user_quota");
 
     public static void main(String[] args) throws Exception {
         Map<String, String> env = readEnv(
@@ -33,7 +36,8 @@ public class DatabaseSecurityCheck {
             try (PreparedStatement rls = admin.prepareStatement(
                     "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace "
                             + "where n.nspname = 'public' and relname = any (?) "
-                            + "and relrowsecurity and relforcerowsecurity")) {
+                            + "and relrowsecurity and relforcerowsecurity "
+                            + "and exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)")) {
                 Array tables = admin.createArrayOf("text", TENANT_TABLES.toArray());
                 rls.setArray(1, tables);
                 try (ResultSet result = rls.executeQuery()) {

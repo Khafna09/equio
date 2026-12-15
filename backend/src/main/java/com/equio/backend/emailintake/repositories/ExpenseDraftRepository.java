@@ -6,8 +6,12 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 @Repository
@@ -45,6 +49,31 @@ public class ExpenseDraftRepository {
                 UPDATE email_expense_drafts SET status = ?, movement_id = ?
                 WHERE user_id = ? AND id = ? AND status = 'PENDING'
                 """).param(status.name()).param(movementId).param(userId).param(id).update() == 1;
+    }
+
+    public Set<Long> findApprovedMovementIds(long userId, Collection<Long> movementIds) {
+        if (movementIds == null || movementIds.isEmpty()) {
+            return Set.of();
+        }
+        List<Long> uniqueIds = movementIds.stream().filter(id -> id != null && id > 0).distinct().toList();
+        if (uniqueIds.isEmpty()) {
+            return Set.of();
+        }
+        Set<Long> matched = new HashSet<>();
+        int chunkSize = 500;
+        for (int start = 0; start < uniqueIds.size(); start += chunkSize) {
+            List<Long> chunk = new ArrayList<>(uniqueIds.subList(start, Math.min(start + chunkSize, uniqueIds.size())));
+            List<Long> rows = jdbc.sql("""
+                    SELECT movement_id FROM email_expense_drafts
+                    WHERE user_id = :userId AND status = 'APPROVED' AND movement_id IN (:movementIds)
+                    """)
+                    .param("userId", userId)
+                    .param("movementIds", chunk)
+                    .query(Long.class)
+                    .list();
+            matched.addAll(rows);
+        }
+        return matched;
     }
 
     private static ExpenseDraft map(java.sql.ResultSet row, int index) throws java.sql.SQLException {

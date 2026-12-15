@@ -14,20 +14,20 @@ class ProductionDatabasePermissionsCheckTest {
             + "?sslmode=verify-full&sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory&channelBinding=require";
     @Test
     void acceptsVerifiedTlsAndLimitedRole() {
-        var jdbc = configured(true, true, 8);
+        var jdbc = configured(true, true, 16);
         assertDoesNotThrow(() -> new ProductionDatabasePermissionsCheck(jdbc, true).validate());
     }
 
     @Test
     void rejectsUnsafeRolesMissingRlsAndUnencryptedConnections() {
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(false, true, 8), true).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(false, true, 16), true).validate());
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(true, false, 8), true).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(true, false, 16), true).validate());
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 7), true).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 15), true).validate());
         assertThrows(IllegalStateException.class,
-                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 8), false).validate());
+                () -> new ProductionDatabasePermissionsCheck(configured(true, true, 16), false).validate());
     }
 
     @Test
@@ -48,7 +48,7 @@ class ProductionDatabasePermissionsCheckTest {
 
     @SuppressWarnings("unchecked")
     private JdbcTemplate behindProxy(String url) throws Exception {
-        var jdbc = configured(true, false, 8);
+        var jdbc = configured(true, false, 16);
         Connection connection = mock(Connection.class);
         DatabaseMetaData metadata = mock(DatabaseMetaData.class);
         when(connection.getMetaData()).thenReturn(metadata);

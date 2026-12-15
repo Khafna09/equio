@@ -39,6 +39,15 @@ public class GlobalExceptionHandler {
         return response(HttpStatus.NOT_FOUND, exception.getMessage(), request, null);
     }
 
+    @ExceptionHandler(ForbiddenException.class)
+    ResponseEntity<Map<String, Object>> forbidden(
+            ForbiddenException exception,
+            HttpServletRequest request
+    ) {
+        return response(HttpStatus.FORBIDDEN, exception.getMessage(), request, null,
+                exception.getCode(), Map.of());
+    }
+
     @ExceptionHandler(TooManyRequestsException.class)
     ResponseEntity<Map<String, Object>> tooManyRequests(
             TooManyRequestsException exception,

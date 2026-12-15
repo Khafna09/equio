@@ -49,7 +49,9 @@ public class DatabaseRoleSetup {
                         + quoteIdentifier(connection.getCatalog()) + " to " + quotedUser);
                 statement.execute("grant usage on schema public to " + quotedUser);
                 for (String table : List.of("users", "role", "user_roles", "profiles", "refresh_token_sessions",
-                        "categories", "movements", "budgets", "saving_goals", "savings_pools", "savings_pool_transactions")) {
+                        "categories", "movements", "budgets", "saving_goals", "savings_pools", "savings_pool_transactions",
+                        "radar_schedule_index", "radar_preferences", "radar_pattern_states",
+                        "radar_semantic_decisions", "radar_notifications", "radar_notification_items")) {
                     boolean tableExists;
                     try (PreparedStatement check = connection.prepareStatement("select to_regclass(?) is not null")) {
                         check.setString(1, "public." + table);
@@ -59,6 +61,31 @@ public class DatabaseRoleSetup {
                         }
                     }
                     if (tableExists) statement.execute("grant select, insert, update, delete on table public."
+                            + quoteIdentifier(table) + " to " + quotedUser);
+                }
+                for (String table : List.of("email_expense_drafts", "postal_email_deliveries",
+                        "radar_global_quota", "radar_evaluations", "radar_user_quota")) {
+                    boolean tableExists;
+                    try (PreparedStatement check = connection.prepareStatement("select to_regclass(?) is not null")) {
+                        check.setString(1, "public." + table);
+                        try (ResultSet result = check.executeQuery()) {
+                            result.next();
+                            tableExists = result.getBoolean(1);
+                        }
+                    }
+                    if (tableExists) statement.execute("grant select, insert, update on table public."
+                            + quoteIdentifier(table) + " to " + quotedUser);
+                }
+                for (String table : List.of("radar_pattern_exclusions")) {
+                    boolean tableExists;
+                    try (PreparedStatement check = connection.prepareStatement("select to_regclass(?) is not null")) {
+                        check.setString(1, "public." + table);
+                        try (ResultSet result = check.executeQuery()) {
+                            result.next();
+                            tableExists = result.getBoolean(1);
+                        }
+                    }
+                    if (tableExists) statement.execute("grant select, insert, delete on table public."
                             + quoteIdentifier(table) + " to " + quotedUser);
                 }
                 statement.execute("grant usage, select "
