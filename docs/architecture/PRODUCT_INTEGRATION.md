@@ -6,7 +6,7 @@ Rama de trabajo: `integration/equio-next`. Una rama compartida para la base de p
 | --- | --- | --- |
 | Presupuestos y Dashboard | Integrados: día de renovación, períodos, reversión de cierre, reapertura, pozo, Historial y reportes. | Revisar la rama antes de promoverla a `develop`. |
 | Correo (Postal) | Piloto integrado y desactivado por defecto. Incluye recepción firmada, cola, clasificación inicial, extracción desde texto, borradores, aprobación, descarte y contador de correos que requieren revisión. | Probar el webhook del proveedor, lectura de correo, reenvío real y, cuando corresponda, llamada a Jev. La revisión individual de ambiguos, adjuntos y el alta autoservicio de varios buzones no están implementados. |
-| Gastos hormiga | [Especificación de Radar](SPENDING_RADAR_SPEC.md) integrada; sin motor, interfaz ni planificador implementados. No depende de Postal ni Jev. | Motor determinista, evaluación de coincidencia semántica y aviso periódico. |
+| Gastos hormiga | [Especificación de Radar](SPENDING_RADAR_SPEC.md) integrada; sin motor, interfaz ni planificador implementados. Plan híbrido Java + Jev; sin dependencia de Postal para analizar historial. | Calibrar reglas y agrupación con Jev, validar privacidad y falsos positivos/negativos antes de implementar y habilitar avisos. |
 | «¿Me alcanza?» | Idea para decisiones personales: importe y fecha, reservas y comparación de escenarios; sin mensajería ni cotizaciones. No implementada. | Probar el flujo con decisiones reales antes de desarrollar. |
 | Detección de suscripciones | Descartada. Las referencias en el inventario anterior son históricas. | Ninguno. |
 
