@@ -36,7 +36,7 @@ export function EmailDraftsPanel() {
       await apiClient.post(`/expense-drafts/${draft.id}/${action}`, action === 'approve'
         ? { amount: draft.amount, date: draft.occurredAt, description: draft.description } : undefined);
       await client.invalidateQueries({ queryKey: key });
-      if (action === 'approve') await invalidateDomains(client, ['movements', 'dashboard', 'budgets']);
+      if (action === 'approve') await invalidateDomains(client, ['movements', 'dashboard', 'budgets', 'radar']);
     } catch {
       setError(true);
     } finally {

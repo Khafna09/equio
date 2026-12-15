@@ -57,6 +57,9 @@ const ERROR_TRANSLATION_KEYS: Record<string, string> = {
   DATA_INTEGRITY_CONFLICT: 'apiErrors.dataConflict',
   OPERATION_TIMEOUT: 'apiErrors.operationTimeout',
   REPORT_BUSY: 'apiErrors.reportBusy',
+  RADAR_FEATURE_DISABLED: 'apiErrors.radarDisabled',
+  RADAR_PREFERENCES_STALE: 'apiErrors.radarPreferencesStale',
+  RADAR_PATTERN_STALE: 'apiErrors.radarPatternStale',
 };
 
 type Translator = (key: string, params?: Record<string, string | number>) => string;

@@ -80,4 +80,19 @@ describe('query cache contracts', () => {
     expect(client.getQueryState(b)?.isInvalidated).toBe(true);
     client.clear();
   });
+
+  it('isolates radar queries by account and invalidates radar domain', async () => {
+    const client = new QueryClient();
+    const user1Prefs = privateQueryKey(1, queryKeys.radar.preferences);
+    const user2Prefs = privateQueryKey(2, queryKeys.radar.preferences);
+    const user1Detail = privateQueryKey(1, queryKeys.radar.detail('notif-1', 0));
+    client.setQueryData(user1Prefs, { frequency: 'BIWEEKLY' });
+    client.setQueryData(user1Detail, { id: 'notif-1' });
+    expect(client.getQueryData(user2Prefs)).toBeUndefined();
+    await invalidateDomains(client, ['radar']);
+    expect(client.getQueryState(user1Prefs)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(user1Detail)?.isInvalidated).toBe(true);
+    clearSessionCache(client);
+    expect(client.getQueryCache().getAll()).toHaveLength(0);
+  });
 });
