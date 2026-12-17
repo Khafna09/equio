@@ -25,6 +25,57 @@ test.beforeAll(async ({ request }) => {
   expect((await register(request, accountB)).status()).toBe(202);
 });
 
+test('local radar preview uses real API and never publishes a notification', async ({ page }) => {
+  test.skip(process.env.VITE_RADAR_LOCAL_PREVIEW !== 'true', 'Local preview only');
+  await signIn(page, accountA);
+  await page.goto('/settings');
+  await page.getByLabel('Frecuencia del resumen de gastos frecuentes').click();
+  await page.getByText('Semanal (cada 7 días)', { exact: true }).click();
+  await page.getByText('Pruebas locales del Radar').click();
+  const run = page.getByRole('button', { name: 'Reevaluar sin IA' });
+  await expect(page.getByLabel('Datos de prueba')).toHaveValue('ACCOUNT');
+  await page.getByLabel('Datos de prueba').selectOption('COFFEE');
+  for (let n = 0; n < 2; n++) {
+    const finished = page.waitForResponse(r => r.url().includes('/radar/preview?') && r.request().method() === 'POST');
+    await run.click();
+    expect((await finished).status()).toBe(200);
+    await expect(page.getByText(/6 compras incluidas/)).toBeVisible();
+    await expect(page.getByText('Café molido 250 g', { exact: true })).toBeVisible();
+  }
+  await expect(page.getByRole('button', { name: 'Simular con Jev' })).toBeDisabled();
+  await page.getByLabel('Datos de prueba').selectOption('ACCOUNT');
+  await run.click();
+  await expect(page.getByText('Menos de 10 gastos')).toBeVisible();
+});
+
+test('preview distinguishes unconsulted pairs from rejected verdicts and separates reported usage', async ({ page }) => {
+  test.skip(process.env.VITE_RADAR_LOCAL_PREVIEW !== 'true', 'Local preview only');
+  await page.route('**/insights/radar/preferences', route => route.fulfill({ json: {
+    frequency: 'WEEKLY', timezone: 'America/Lima', profileCurrency: 'PEN', maxAmount: 15, maxAmountCurrency: 'PEN',
+    limitCurrencyMismatch: false, jevAvailable: true, jevConsentEnabled: true, version: 1,
+  } }));
+  await page.route('**/insights/radar/preview?*', route => route.fulfill({ json: {
+    currency: 'PEN', start: '2026-11-15', end: '2026-12-14', groups: [], estimatedTokens: 840, billedInputTokens: 915,
+    batches: 1, billedOutputTokens: 85, reportedTotalTokens: 1000,
+    comparisons: [
+      { candidate: 'Pan', reference: 'Panes', verdict: 'SAME_HABIT', passed: false,
+        probability: 0.71, confidence: 0.61, margin: 0.50, grouped: false },
+      { candidate: 'Latte', reference: 'Café', verdict: 'RUN_LIMIT', passed: false },
+    ],
+  } }));
+  await signIn(page, accountA);
+  await page.goto('/settings');
+  await page.getByText('Pruebas locales del Radar').click();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Simular con Jev' }).click();
+  await expect(page.getByText(/Lotes enviados a Jev: 1.*Tokens estimados: 840/)).toBeVisible();
+  await expect(page.getByText(/Entrada reportada por Jev: 915.*Salida: 85.*Total reportado: 1000/)).toBeVisible();
+  await page.getByText('No pasa (1)', { exact: true }).click();
+  await expect(page.getByText(/Pan \/ Panes .*71.0%/)).toBeVisible();
+  await page.getByText('No enviados: límite de la evaluación (1)').click();
+  await expect(page.getByText('Latte / Café', { exact: true })).toBeVisible();
+});
+
 test('spending radar bell, detail breakdown, user corrections and settings work without touching Dashboard', async ({ page }) => {
   test.skip(process.env.VITE_SPENDING_RADAR_ENABLED !== 'true', 'Radar pilot UI flag must be enabled');
 

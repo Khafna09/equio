@@ -13,6 +13,7 @@ import {
   useRadarPreferences,
 } from '../../hooks/useSpendingRadar';
 import { isSpendingRadarEnabled } from './radarFlag';
+import { RadarPreview } from './RadarPreview';
 import {
   detectBrowserTimezone,
   formatRadarLocalDate,
@@ -359,6 +360,11 @@ export function RadarSettingsSection() {
             : t(preferences.jevAvailable ? 'radar.settings.jevAllow' : 'radar.settings.jevLocalModeLabel')}
         </Button>
       </div>
+
+      {import.meta.env.DEV && import.meta.env.VITE_RADAR_LOCAL_PREVIEW === 'true'
+        && preferences.frequency !== 'DISABLED' && (
+        <RadarPreview key={preferences.version} canUseJev={preferences.jevAvailable && preferences.jevConsentEnabled} />
+      )}
 
       {/* Reversible preferences: Muted, Necessary, Exclusions */}
       {(mutedList.length > 0 || necessaryList.length > 0 || exclusionsList.length > 0) && (
