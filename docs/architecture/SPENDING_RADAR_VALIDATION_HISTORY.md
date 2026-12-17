@@ -1,8 +1,8 @@
 # Radar de gastos frecuentes: historial de implementación y pruebas
 
-**Alcance:** Radar de Equio, desde el piloto inicial hasta D004. Incluye los datos sintéticos cargados en PostgreSQL local, las corridas reales de Jev desde la vista de pruebas y las comprobaciones automatizadas. El webhook de Postal y la captura de gastos por correo no forman parte de esta validación.
+**Alcance:** Radar de Equio, desde el piloto inicial hasta D005. Incluye los datos sintéticos cargados en PostgreSQL local, las corridas reales de Jev desde la vista de pruebas y las comprobaciones automatizadas. El webhook de Postal y la captura de gastos por correo no forman parte de esta validación.
 
-**Estado de la fuente:** rama `feature/spending-radar`. La base en Git está en `e318b7c` (documentación y CI), sobre `742ab5c` (piloto backend) y `0af4173` (preferencias y avisos en frontend). Parte de la evolución posterior, incluida la vista local, V24 y el contrato Jev v6, está en el árbol de trabajo y no debe atribuirse a esos commits ni darse por desplegada. Las corridas históricas no siempre anotaron el SHA exacto; las identificamos por ventana, salida y configuración conocida.
+**Estado de la fuente:** rama `feature/spending-radar`. Base en Git hasta `ee58d90` (incluye `2707ded` Jev v6/V24, `1942ce4` vista local, `90eaf4c` historial y fixtures D001–D004, `316c420` análisis v4 / Jev v7, y `ee58d90` conjunto D005). Las corridas anteriores a `2707ded` no siempre anotaron el SHA exacto; las identificamos por ventana, salida y configuración conocida.
 
 - [Especificación vigente](SPENDING_RADAR_SPEC.md): reglas de producto y contrato técnico.
 - [Plan de implementación](SPENDING_RADAR_PLAN.md): alcance, despliegue y validación propuesta.
@@ -25,6 +25,7 @@
 | D002 ampliado | `4`, con los 57 movimientos anteriores registrados. | +372 movimientos; total de los dos lotes: 429, con 420 gastos y 9 ingresos. | [Añadir ampliación](../../backend/scripts/radar-local/Radar_D002_ampliar.sql), [retirar solo ampliación](../../backend/scripts/radar-local/Radar_D002_retirar_ampliacion.sql). Para retirar ambos lotes, retirar primero la ampliación. |
 | D003 | Cuenta desechable vacía; configurar ID y correo. El cargador excluye `2` y `4`. | 333 movimientos: 327 gastos, 6 ingresos. Ventana inicial: 165 gastos y 4 ingresos, antes de filtros. | [Cargar](../../backend/scripts/radar-local/Radar_D003_cargar.sql), [referencia con casos y subtotales](../../backend/scripts/radar-local/Radar_D003_validacion.md). No hay SQL específico de retiro. |
 | D004 | `6`, cuenta desechable vacía; configurar el correo. | 511 movimientos: 504 gastos y 7 ingresos. Ventana inicial: 250 gastos y 4 ingresos, antes de filtros. | [Cargar](../../backend/scripts/radar-local/D004_cargar.sql), [referencia con casos y subtotales](../../backend/scripts/radar-local/D004_validacion.md). No hay SQL específico de retiro. |
+| D005 | Cuenta desechable vacía (o reutilizar `6` tras limpieza); excluye `2` y `4`. | 443 movimientos: 436 gastos y 7 ingresos. Ventana inicial: 236 gastos y 5 ingresos, antes de filtros. | [Cargar](../../backend/scripts/radar-local/D005_cargar.sql), [limpieza opcional de cuenta](../../backend/scripts/radar-local/D005_limpiar_cuenta_prueba.sql), [referencia congelada](../../backend/scripts/radar-local/D005_validacion.md). |
 
 Se incorporaron a `backend/scripts/radar-local/` las copias de D002 y D003 que antes solo estaban en `.local`. El contenido de los SQL es el mismo, salvo normalización de finales de línea. No se incluyeron credenciales, correos de cuenta ni exportaciones de una base. Los SQL son **fixtures manuales**, no migraciones Flyway. No ejecutar scripts de retiro para volver a lanzar una simulación: esta no reinserta datos. No usar D002, D003 o D004 sobre una cuenta con historial real ni ejecutar el lote 03 sobre D002–D004.
 
@@ -33,7 +34,7 @@ Se incorporaron a `backend/scripts/radar-local/` las copias de D002 y D003 que a
 | D001 | Solo para el 03: Comida, Mercado, Servicios y Transporte (el SQL admite alias). El 01 carga notas sin categoría; el 03 aplica una asignación conocida, no infiere toda categoría ni debe convertir las notas ambiguas en categorías inventadas. Exige el lote original completo y no editado. |
 | D002 inicial | Comida, Mercado, Transporte, Educación. |
 | D002 ampliado | Las de D002 más Servicios, Salud, Hogar y Ocio. |
-| D003/D004 | Comida, Mercado, Transporte, Educación, Servicios, Ocio y Salud. |
+| D003/D004/D005 | Comida, Mercado, Transporte, Educación, Servicios, Ocio y Salud. |
 
 ## 2. Evolución de las pruebas
 
@@ -121,13 +122,48 @@ Corridas con Jev registradas en **16 nov.–15 dic. de 2026**. Primera/segunda c
 - **Consumo:** 7 lotes, **19.951 estimados / 18.711 reportados** (16.088 entrada y 2.623 salida). Primera pasada: 39 pares, 6 lotes, 17.262 estimados; segunda: 6 pares, 1 lote, 2.689 estimados. Confirmó 2 y dejó separados los otros 4. Se omitieron 62 pares por límite y 149 por prioridad.
 - **Diagnóstico de cola:** los seis positivos restantes sí llegaron a Jev. Aumentar tokens no corrige por sí solo los cuatro falsos negativos. Aun así, 12 de 39 preguntas iniciales tuvieron `cafe pasado` como referencia: un motivo para diversificar la exploración sin llenar cupos con otros pares irrelevantes.
 
-### 2.7 Qué puede concluirse de la comparación
+### 2.7 D005: conjunto reservado (análisis v4 / Jev v7)
 
-| Última corrida por conjunto | Correctos sin IA | Correctos con Jev | Cobertura con Jev | Fusiones erróneas observadas en los casos revisados |
-|---|---:|---:|---:|---:|
-| D003 | 2/11 | 4/11 | 36,4 % | 0 |
-| D004 | 2/8 | 4/8 | 50,0 % | 0 |
-| D003 + D004, descriptivo | 4/19 | 8/19 | 42,1 % | 0 |
+**Ventana:** 17 nov.–16 dic. de 2026 (`ee58d90`, moneda `PEN`, límite `S/ 15,00`, segunda pasada activada). Conjunto congelado antes de correr Jev v7 con 18 hábitos positivos nuevos (8 locales y 10 semánticos, incluyendo modismos de Perú/LATAM e inglés), 1 grupo `CATEGORY` (`Ocio`: 2 `NULL` + `yape` + `plin` + `cositas` = 5 compras, `S/ 25,00`), controles negativos y 3 parejas ambiguas.
+
+| Grupo positivo (esperado en 30 días) | Tipo | Sin IA (v4) | Con Jev (v7) |
+|---|---|---|---|
+| `colectivo` / `pasaje colectivo` · S/ 55,00 (11) | Local (tarifa) | Sí, local (Aviso #1) | Conservado (Aviso #1) |
+| `cúster` / `pasaje cúster` · S/ 22,00 (11) | Local (tarifa) | Sí, local (Aviso #2) | Conservado (Aviso #2) |
+| `galleta` / `galletas` · S/ 24,50 (9) | Local (plural) | Sí, local (Aviso #3) | Conservado |
+| `pan chicharrón` / `pan con chicharrón` · S/ 98,00 (8) | Local (conector) | Sí, local | Conservado |
+| `empanada` / `empanadas` · S/ 50,00 (8) | Local (plural) | Sí, local | Conservado |
+| `mate manzanilla` / `mate de manzanilla` · S/ 32,00 (8) | Local (conector) | Sí, local | Conservado |
+| `humita` / `humitas` · S/ 35,00 (7) | Local (plural) | Sí, local | Conservado |
+| `arroz leche` / `arroz con leche` · S/ 36,50 (7) | Local (conector) | Sí, local | Conservado |
+| `cerveza` / `chela` · S/ 80,00 (8) | Semántico | No | `SAME_HABIT` 100 % / 100 % / 100 % · unido en 1.ª pasada |
+| `peaje` / `peaje autopista` · S/ 52,50 (7) | Semántico | No | `SAME_HABIT` 99 % / 99 % / 98 % · unido en 1.ª pasada |
+| `espresso` / `espreso` · S/ 63,00 (9) | Semántico | No | 100 % → 99 % / 97 % / 98 % (impacto) · unido (Aviso #3) |
+| `torta chocolate` / `pastel chocolate` · S/ 70,00 (7) | Semántico | No | 82 % → 96 % / 88 % / 93 % (borde) · unido |
+| `gaseosa` / `gaseosa helada` · S/ 35,00 (10) | Semántico | No | 91 % → **98 % / 60 % / 97 %** (impacto) · rechazado solo por `confidence` |
+| `bagel` / `sesame bagel` · S/ 56,00 (7) | Semántico | No | 86 % → **100 % / 77 % / 100 %** (borde) · rechazado solo por `confidence` |
+| `cochera` / `estacionamiento` · S/ 72,00 (9) | Semántico | No | 81 % → 78 % / 65 % / 62 % (borde) · rechazado |
+| `yogurt` / `yogurt fresa` · S/ 36,00 (8) | Semántico | No | `SAME_HABIT` 72 % / 63 % / 52 % · no pasó 1.ª pasada |
+| `quinua` / `vaso quinua` · S/ 28,00 (8) | Semántico | No | `RELATED_BUT_DISTINCT` 60 % / 47 % / 39 % · no pasó |
+| `encomienda` / `envío paquete` · S/ 84,00 (7) | Semántico | No | **No enviado** (vetado por `PACKAGED_GOODS` al detectar `"paquete"`) |
+
+- **Resultado global:** **8/18 (44,4 %)** sin IA (`8/8` de los locales exactos) y **12/18 (66,7 %)** con Jev v7 (`4/10` semánticos; `4/9` de los enviados). Los grupos visibles pasaron de 55 a 49.
+- **Control `pan queso / pan de queso / pan con queso` (fusión en estrella):** en la referencia de D005 los tres se declararon separados como control de ambigüedad de conector. Sin IA permanecieron separados. Con Jev v7, `pan de queso / pan queso` pasó en 1.ª pasada (`99,0 % / 99,0 % / 98,0 %`) y `pan con queso / pan queso` en 2.ª (`89,0 % / 85,0 % / 82,0 %` → `100,0 % / 99,0 % / 100,0 %`), mientras la comparación directa `pan con queso / pan de queso` obtuvo `58,0 % / 44,0 % / 30,0 %` (no pasó). Como `GroupPlan.build` solo comprobaba compatibilidad con la raíz (`pan queso`), los tres terminaron en `pan queso · pan con queso · pan de queso` (`S/ 36,00`, 6 compras, `Cumple la regla`).
+- **Resto de controles y `CATEGORY`:** todos se comportaron según lo esperado: `gaseosa 3L` y `arroz bolsa 5kg` separados; `pasaje`, `metro` y `pasaje metro` separados; `chocolate` separado de `torta/pastel chocolate`; `pan * queso` separado de `pan con chicharrón` (`92–98 %` `RELATED_BUT_DISTINCT`); `papa` / `papá` separados (`SAME_HABIT 57 % / 43 % / 30 %`, no pasó); `Oxxo · oxxo` (`S/ 49,00`) y `picarones` (`S/ 36,00`, 6 en 2 días) marcados como `Evidencia insuficiente`; `Uber` y `Uber Eats` separados; `ceviche` `S/ 60,00` incluido / `S/ 75,01` total; ingresos y ruido sin categoría excluidos. Los ambiguos (`bebida/gaseosa`, `almuerzo/lomo saltado`, `snack/gaseosa`) quedaron en `INSUFFICIENT_EVIDENCE` (`snack/galleta` no se envió porque `galleta · galletas` ya se resolvió localmente). El grupo `CATEGORY` (`Ocio`, 5 compras, `S/ 25,00`) calificó sin llamar a Jev, aunque la vista local `RadarPreview.tsx` lo mostró concatenando muestras (`yape · plin · cositas`) en lugar del nombre de categoría `Ocio` (detalle visual menor).
+- **Consumo y eficiencia:** 9 lotes, **15.024 estimados / 17.311 entrada reportada / 3.461 salida** (total reportado `20.772`). Primera pasada: 53 pares en 7 lotes (`12.999` est. / `15.047` entrada / `3.072` salida). Segunda pasada: 6 pares en 2 lotes (`2.025` est. / `2.264` entrada / `389` salida). **0 pares omitidos por `RUN_LIMIT`** (`157` por `LOW_PRIORITY`). La entrada por par bajó de `~357,5` tokens en D004 (`16.088 / 45`) a `~293,4` en D005 (`17.311 / 59`, **−17,9 %**). El estimador v7 quedó **13,2 % por debajo** de la entrada real (`15.024` vs `17.311`).
+- **Hallazgo de `confidence` en 2.ª pasada:** sumar `P(equivalent_wording) + P(interchangeable_variants)` corrigió la probabilidad y el margen (`98 % / 97 %` en `gaseosa helada`, `100 % / 100 %` en `sesame bagel`), pero la `confidence` escalar que calcula TypeSafe internamente siguió cayendo (`60 %` y `77 %`, ambas `< 85 %`) porque la API aún dividía la masa positiva entre dos opciones.
+- **Hallazgo de ranking (top 3):** los avisos fueron `colectivo · pasaje colectivo` (`S/ 55`, 11d), `cúster · pasaje cúster` (`S/ 22`, 11d) y `espresso · espreso` (`S/ 63`, 9d). Al priorizar `distinctDates` antes que `subtotal`, quedaron fuera del top 3 hábitos de mayor monto: `pan chicharrón` (`S/ 98`, 8d), `cerveza · chela` (`S/ 80`, 8d) y `torta chocolate` (`S/ 70`, 7d).
+
+*Nota metodológica:* al inspeccionar los resultados de D005 para diseñar las mejoras `v8`, D005 pasa a ser conjunto de diagnóstico/regresión y deja de ser *holdout* ciego estricto para `v8` en adelante.
+
+### 2.8 Qué puede concluirse de la comparación
+
+| Última corrida por conjunto | Correctos sin IA | Correctos con Jev | Cobertura con Jev | Desviaciones en controles revisados |
+|---|---:|---:|---:|---|
+| D003 (v3 / Jev v6) | 2/11 | 4/11 | 36,4 % | 0 |
+| D004 (v3 / Jev v6) | 2/8 | 4/8 | 50,0 % | 0 |
+| D005 (v4 / Jev v7) | 8/18 | 12/18 | 66,7 % | 1 trío en control de ambigüedad (`pan queso · pan con queso · pan de queso`; 0 en resto de controles) |
+| Acumulado descriptivo | 12/37 | 20/37 | 54,1 % | 1 trío en control de ambigüedad |
 
 Cobertura es **grupos esperados completos / grupos positivos etiquetados**. No se cuentan pares redundantes, separaciones ambiguas ni distintas versiones del mismo conjunto como observaciones independientes. Estas cifras no estiman precisión del producto: hay pocas fusiones, notas diseñadas por nosotros, dos ventanas que cambiaron entre versiones y ninguna encuesta de avisos. No hay resultado de precisión real para México, Colombia, Argentina, inglés ni notas mixtas. D001 y D002 permiten diagnóstico y regresión, pero no se suman al denominador de D003/D004. Buscamos medir por separado la exactitud de las fusiones, la cobertura de grupos y la utilidad del aviso.
 
@@ -142,8 +178,9 @@ Cobertura es **grupos esperados completos / grupos positivos etiquetados**. No s
 | Evidencia y segunda pasada | Confianza alta podía unir servicios distintos; una nota dudosa podía esconder una unión correcta. | `JevHabitClient`, `SemanticHabitClient` y `SemanticMergePolicy`: separar compra concreta, variante intercambiable, compra distinta y evidencia insuficiente; petición independiente. Umbral inicial 0,90 de probabilidad, 0,85 de confianza y 0,15 de margen; revisar positivos inciertos desde 0,80 con apoyo local, fusiones que alteran los avisos y rivales separados por menos de 0,08. Confirmación exige al menos 0,92 más los controles normales. Si falta evidencia o cuota, no unir por descarte. Los umbrales no se redujeron. |
 | Resolución local de conectores | «jugo naranja» competía innecesariamente en Jev y una opción rival bloqueaba la unión correcta. | `RadarWordingResolver` y `SpendingTextNormalizer`: dos palabras literales en el mismo orden, frente a una única variante con `de`, `con`, `of` o `with`. Respeta categorías incompatibles, cantidades, puntuación, exclusiones y preferencias. Conserva miembros y una identidad estable con preferencia al historial. Los grupos locales ya resueltos no ocupan cupos de exploración puramente contextual. No es un lematizador ni una regla general de palabras contenidas. Análisis `v3`; preguntas `v6` y `v6-review`. |
 | Hasta tres avisos | Un único ganador ocultaba otros hábitos válidos. | `RadarCandidateSelector`, `RadarEvaluationCoordinator` y [V24](../../backend/src/main/resources/db/migration/V24__radar_top_three.sql): hasta tres posiciones y un patrón por periodo, sin duplicar posición ni patrón, preservando las notificaciones previas. Las preferencias, novedades y evidencia se evalúan por grupo. La vista muestra ganadores simulados y el motivo de revisión. |
+| Análisis v4 y Jev v7 (`316c420`) | Regresión de 2.ª pasada, costo por lote, monopolio de un ancla y plurales/prefijos de tarifa sin resolver. | `RadarWordingResolver` (plurales regulares y prefijos `pasaje`/`boleto`/`fare` en misma categoría explícita no nula), `CandidateRetriever` (plural antes de diminutivo), `JevHabitClient` (`state.rules` compartido una vez por lote y suma de masa positiva en 2.ª pasada), `RadarSemanticOrchestrator` (caché de rechazos de revisión sin re-inyectar `SAME_HABIT`, tope `MAX_EXPLORATION_PER_ANCHOR = 3`, cobro exclusivo de `billedInputTokens`). Análisis `v4`; preguntas `v7` y `v7-review`. |
 
-**No implementado en esta evolución:** embeddings, reranker híbrido, sinonimia regional general, morfología para fusionar singular/plural, inferencia automática de necesidad ni cambios de cadencia de producción. La segunda pasada no se reemplaza por un promedio de puntajes. La entrada por correo y sus credenciales siguen separadas.
+**No implementado hasta `ee58d90`:** embeddings, adaptador de LLM (agrupación en 1 llamada), sinonimia regional general, inferencia automática de necesidad ni cambios de cadencia de producción. La entrada por correo y sus credenciales siguen separadas.
 
 ## 4. Pruebas de código y de integración
 
@@ -153,7 +190,7 @@ Cobertura es **grupos esperados completos / grupos positivos etiquetados**. No s
 | Suite sintética: 5.000 movimientos, 100 perfiles y 1.000 pares. | Invariantes de importes y ausencia de duplicados en datos deterministas con Jev simulado; no acredita precisión del proveedor. |
 | Validación adicional del piloto en PostgreSQL 18 desechable, Flyway hasta V23, 55 pruebas seleccionadas; E2E Chromium y checks frontend consignados en el reporte. | Esquema, RLS, persistencia y flujos de preferencias/aviso en el alcance del ensayo. No implica que CI completa, restauración ni staging hayan pasado. |
 | Último ajuste local de agrupación: 27 pruebas focalizadas, TypeScript y 708 claves ES/EN. Contraste adicional sin red con 420 gastos de D002 ampliado y 327 de D003. | Regresión de conectores, identidad y exclusiones; selección, umbrales y abstención por conflicto con las puntuaciones registradas de D003 cuando no hay cuota para revisar. No se llamó a Jev en esa comprobación. |
-| D001–D004 desde la UI local. | Comportamiento histórico del Jev real con datos sintéticos; D004 no certifica notificación programada, concurrencia ni migración V24 en staging. |
+| D001–D005 desde la UI local. | Comportamiento histórico del Jev real con datos sintéticos; en `316c420` se verificó `mvnw test` (203 ejecutadas, 0 fallos, 13 omitidas) y `package -DskipTests`. No certifica notificación programada, concurrencia ni migración V24 en staging. |
 
 Para continuar la verificación, revisar `RadarWordingResolverTest`, `CandidateRetrieverAndPolicyTest`, `RadarSemanticOrchestratorTest`, `SpendingPatternAnalyzerTest`, `RadarCandidateSelectorTest`, `SpendingRadarPostgresTest` y `equio_frontend/e2e/spending-radar.spec.ts`. No usar `RADAR_LIVE_FIXTURE=true` en CI de rutina.
 
@@ -193,11 +230,20 @@ npm run dev
 5. Iniciar sesión con la cuenta de prueba. En **Preferencias → Resumen de gastos frecuentes → Pruebas locales del Radar → Mis movimientos**, ejecutar **Reevaluar sin IA** y después **Simular con Jev** en la misma ventana. La vista puede mostrar las uniones hipotéticas de Jev aun en sombra; esto no publica sus avisos. Para comparar con/sin segunda pasada, cambiar solo `APP_INSIGHTS_RADAR_JEV_SECOND_PASS`, reiniciar el backend y registrar que el reparto de presupuesto puede alterar qué pares llegan.
 6. Guardar ambas salidas, ventana, modelo, versión del prompt, configuración, lotes, estimados, entrada y salida. Por par registrar el motivo de no envío o la decisión de cada pasada, membresía final y efecto en el aviso. Para cuota, diferenciar el presupuesto de una corrida, la reserva mensual de la cuenta, la global y el saldo/límites del proveedor. Los 300.000 y 2.000.000 son overrides **solo locales** de D004; por defecto son 75.000 y 1.000.000. No borrar contadores ni asumir que una denegación local es un límite diario de Jev.
 
-## 5. Pendientes y próxima prueba
+## 5. Especificación de mejoras (Paso 1 — v8) y pendientes
 
-1. **Separar recuperación y decisión.** Medir qué pares positivos se recuperan, se envían y terminan juntos. Diversificar candidatos por referencia y recuperar plurales, abreviaturas y términos contenidos como señales antes de convertirlos en reglas de unión. **No** fusionar por coincidencia de palabras, categoría o precio.
-2. **Medir discrepancias.** Contrastar la revisión que recuperó helado, la que confirmó bicicleta y la que perdió chifles. Mantener los umbrales y 20.000 tokens hasta contar con comparaciones controladas. Evaluar los negativos cercanos junto a cada nueva regla, y separar decisión de publicación cuando la unión cambia el top 3.
-3. **Validar generalización.** Congelar nuevos conjuntos y sus etiquetas antes de correr el motor. Separar equivalencias claras, ambiguas y negativas; usar notas de otros países e inglés, con una parte reservada que no se use para ajustar instrucciones ni ranking. Repetir bajo la misma ventana, modelo y configuración para medir variación.
-4. **Medir relevancia.** No etiquetar todo transporte o salud como innecesario. Medir si una persona considera útil cada aviso y si la retroalimentación mejora los siguientes. Los objetivos de 95 % de precisión y 80 % de cobertura siguen siendo metas, no resultados actuales.
+### 5.1 Paso 1: micro-parche Jev v8 (tras hallazgos de D005)
+
+1. **Colapsar la 2.ª pasada a 3 opciones (`v8-review`).** En `JevHabitClient`, sustituir `equivalent_wording` + `interchangeable_variants` por una única opción positiva `same_habit` junto a `conflict` e `insufficient_evidence`, evitando que TypeSafe penalice internamente la `confidence` al dividir la masa positiva (`gaseosa helada` `60 %`, `sesame bagel` `77 %`). Subir `PROMPT_VERSION = "v8"` y `REVIEW_VERSION = "v8-review"` en `SemanticHabitClient` para invalidar caché `v7`/`v7-review`. Añadir la clave `same_habit` (ES/EN) en `equio_frontend/src/i18n/translations.ts` conservando las claves previas por compatibilidad.
+2. **Desambiguar `"paquete"` en `PACKAGED_GOODS`.** En `SpendingTextNormalizer`, no marcar `packagedGoods = true` cuando `"paquete"` sea la única coincidencia y aparezca en contexto de envío/mensajería, telecomunicaciones, viajes o suscripciones (`envio`, `encomienda`, `courier`, `megas`, `datos`, `internet`, `saldo`, `turistico`, etc.), manteniendo `true` para abarrotes (`paquete galletas`, `paquete de café`) y medidas explícitas (`500 g`, `3L`, `bolsa`). Desbloquea `encomienda / envío paquete` y `recarga / paquete de megas`.
+3. **Consistencia entre hermanos en `GroupPlan.build`.** En `RadarSemanticOrchestrator`, registrar `memberPatternIds` en `MutableGroup` y bloquear una unión contra la raíz `target` si existe una evaluación directa válida (en cualquier dirección) entre el candidato y algún miembro ya incorporado a `target` que **no** haya superado los umbrales (`!policy.passesThresholds(verdict)`). Impide fusiones en estrella como `pan queso · pan con queso · pan de queso` cuando `pan con queso / pan de queso` obtuvo `58 %`.
+4. **Calibrar el estimador de tokens.** En `RadarEvidenceSanitizer.estimateTokens`, ajustar de `450 + 170 * pairCount` a `480 + 215 * pairCount + ceil(totalChars / 2.0)`, calibrado contra los `17.311` tokens de entrada reales de D005 (`59` pares en `9` lotes; proyecta `~17.949`, ~3,7 % de margen de seguridad en ambas pasadas).
+
+### 5.2 Pendientes posteriores (fuera del Paso 1)
+
+1. **Cadencia y topes de producción.** Política objetivo de **máximo 2 análisis al mes** (cada 2 semanas), con tope de **25.000 tokens por análisis** y **50.000 tokens mensuales por usuario**. Configurable vía `APP_INSIGHTS_RADAR_MAX_TOKENS_PER_RUN` y `APP_INSIGHTS_RADAR_USER_MONTHLY_TOKENS`; la retirada de `WEEKLY` del enum/UI y el cambio de defaults en `RadarProperties` quedan pendientes de confirmación.
+2. **Etiqueta `CATEGORY` en vista local.** Mostrar el nombre de la categoría (`Ocio`) en `RadarPreview.tsx` en lugar de concatenar muestras descartadas (`yape · plin · cositas`).
+3. **Ranking y relevancia de avisos.** Revisar el peso relativo de `distinctDates` frente a `subtotal` para no ocultar hábitos de mayor impacto (`pan chicharrón` `S/ 98`, `cerveza · chela` `S/ 80`) detrás de montos menores (`cúster` `S/ 22`), y medir utilidad real con usuarios.
+4. **Evaluación de LLM ligero en 1 llamada y nuevo *holdout* (D006).** Tras reevaluar D005 con `v8`, decidir si incorporar un LLM con Structured Outputs (ver comparativa de proveedores y costos) y congelar un nuevo conjunto D006 para medición ciega.
 
 **Evidencia de referencia:** D001 y D002 inicial/ampliado están desglosados en los libros locales [Registro D001/D002](../../.local/Registro_pruebas_Radar_D001_D002_resultados.xlsx) y [Registro D002 ampliado](../../.local/Registro_pruebas_Radar_D002_ampliado.xlsx), no versionados. Los ensayos posteriores proceden de las salidas pegadas de la vista local; el detalle canónico de los casos esperados se conserva junto a los cargadores de D003 y D004.
