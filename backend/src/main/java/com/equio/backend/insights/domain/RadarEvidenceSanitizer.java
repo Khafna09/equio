@@ -53,12 +53,12 @@ public final class RadarEvidenceSanitizer {
     }
 
     /**
-     * Conservative input token estimate (approx 1 token per 3.5 chars + fixed framing overhead)
-     * used for concurrent-safe quota reservation before contacting Jev.
+     * Both passes repeat instructions and criteria per question. The initial calibration
+     * averaged ~2942 input tokens per eight pairs; verify against reported usage after prompt changes.
      */
     public int estimateTokens(int pairCount, int totalChars) {
-        int framing = 220 + (pairCount * 95);
-        int content = (int) Math.ceil(totalChars / 3.5);
+        int framing = 220 + (pairCount * 390);
+        int content = (int) Math.ceil(totalChars / 2.0);
         return framing + content;
     }
 }

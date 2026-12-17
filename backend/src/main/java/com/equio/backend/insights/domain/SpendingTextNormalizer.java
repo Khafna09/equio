@@ -30,7 +30,8 @@ public final class SpendingTextNormalizer {
             "yape", "plin", "tarjeta", "efectivo", "transferencia", "pos",
             "cash", "card", "debito", "credito", "visa", "mastercard", "amex",
             "izipay", "niubiz", "culqi", "mercadopago", "mercado pago", "paypal",
-            "bcp", "bbva", "interbank", "scotiabank", "pago", "compra", "consumo", "gasto", "transfer"
+            "bcp", "bbva", "interbank", "scotiabank", "pago", "compra", "consumo", "gasto", "transfer",
+            "pago qr", "varios", "cositas", "no me acuerdo", "misc", "miscellaneous"
     );
 
     private static final Set<String> GENERIC_MERCHANTS = Set.of(
@@ -104,6 +105,11 @@ public final class SpendingTextNormalizer {
         }
         String decomposed = Normalizer.normalize(input, Normalizer.Form.NFD);
         return COMBINING_MARKS.matcher(decomposed).replaceAll("");
+    }
+
+    static String wordingToken(String token) {
+        String folded = foldDiacritics(token);
+        return folded.length() < 4 || ACCENT_SENSITIVE_WORDS.contains(folded) ? token : folded;
     }
 
     public record NormalizedNote(

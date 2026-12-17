@@ -478,7 +478,7 @@ public final class SpendingPatternAnalyzer {
                     typeByCanonical.get(canonical),
                     categoryByCanonical.get(canonical),
                     fallbackLabelByCanonical.getOrDefault(canonical, ""),
-                    true,
+                    !entry.getValue().getFirst().normalizedNote().genericMerchant(),
                     entry.getValue()
             ));
         }

@@ -68,6 +68,11 @@ class RadarCandidateSelectorTest {
         var res = selector.select(List.of(gMuted, gNecessary, gNormal), prefs);
         assertTrue(res.winner().isPresent());
         assertEquals(pNormal, res.winner().get().patternId());
+        assertEquals(List.of(gNormal, gNecessary), res.winners());
+        var other = group("other", "60.00", dates, 1);
+        var third = group("third", "40.00", dates, 1);
+        assertEquals(List.of(gNormal, other, third),
+                selector.select(List.of(gNecessary, third, gMuted, other, gNormal), prefs).winners());
 
         // When only necessary remains, it can still be chosen (relegated, not blocked).
         var resOnlyNecessary = selector.select(List.of(gMuted, gNecessary), prefs);

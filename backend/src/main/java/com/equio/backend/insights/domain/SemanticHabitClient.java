@@ -8,7 +8,8 @@ import java.util.Map;
  * Domain code depends only on this interface, never on HTTP or provider SDKs.
  */
 public interface SemanticHabitClient {
-    String PROMPT_VERSION = "v1";
+    String PROMPT_VERSION = "v6";
+    String REVIEW_VERSION = "v6-review";
 
     SemanticBatchResponse evaluate(SemanticBatchRequest request);
 
@@ -37,8 +38,13 @@ public interface SemanticHabitClient {
             double chosenProbability,
             double runnerUpProbability,
             double confidence,
-            boolean valid
+            boolean valid, String evidence
     ) {
+        public PairVerdict(String id, RadarTypes.SemanticLabel label, double probability, double runnerUp,
+                           double confidence, boolean valid) {
+            this(id, label, probability, runnerUp, confidence, valid, null);
+        }
+
         public static PairVerdict invalid(String questionId) {
             return new PairVerdict(questionId, RadarTypes.SemanticLabel.ABSTAINED, 0.0, 0.0, 0.0, false);
         }
@@ -52,8 +58,14 @@ public interface SemanticHabitClient {
             boolean available,
             Map<String, PairVerdict> verdicts,
             Integer billedInputTokens,
+            Integer billedOutputTokens,
             String failureReason
     ) {
+        public SemanticBatchResponse(boolean available, Map<String, PairVerdict> verdicts,
+                                     Integer input, String failureReason) {
+            this(available, verdicts, input, null, failureReason);
+        }
+
         public static SemanticBatchResponse unavailable(String reason) {
             return new SemanticBatchResponse(false, Map.of(), null, reason);
         }

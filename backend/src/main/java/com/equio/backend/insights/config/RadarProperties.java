@@ -18,13 +18,14 @@ public class RadarProperties {
     private String jevApiKey = "";
     private String jevEndpoint = "https://api.typesafe.ai/v1/systemone";
     private String jevModel = "jev-latest";
-    private double jevMinProbability = 0.92;
+    private double jevMinProbability = 0.90;
+    private boolean jevSecondPass = true;
     private double jevMinConfidence = 0.85;
     private double jevMinMargin = 0.15;
     private int jevMaxLexicalCandidates = 5;
     private int jevMaxSemanticCandidates = 5;
-    private int jevMaxTokensPerRun = 12_000;
-    private long jevMonthlyTokenBudgetPerUser = 50_000L;
+    private int jevMaxTokensPerRun = 20_000;
+    private long jevMonthlyTokenBudgetPerUser = 75_000L;
     private long jevMonthlyTokenBudgetGlobal = 1_000_000L;
     private long pollDelayMs = 60_000L;
     private int batchSize = 20;
@@ -100,6 +101,14 @@ public class RadarProperties {
 
     public void setJevModel(String jevModel) {
         this.jevModel = jevModel;
+    }
+
+    public boolean isJevSecondPass() {
+        return jevSecondPass;
+    }
+
+    public void setJevSecondPass(boolean jevSecondPass) {
+        this.jevSecondPass = jevSecondPass;
     }
 
     public double getJevMinProbability() {

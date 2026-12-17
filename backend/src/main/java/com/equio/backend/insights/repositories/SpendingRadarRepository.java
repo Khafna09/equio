@@ -542,6 +542,7 @@ public class SpendingRadarRepository {
             long userId,
             LocalDate logicalPeriodDate,
             RadarTypes.AnalyzedGroup group,
+            int rank,
             Instant now
     ) {
         int inserted = jdbc.sql("""
@@ -550,9 +551,9 @@ public class SpendingRadarRepository {
                     window_start, window_end, currency, limit_amount, limit_source,
                     included_count, included_subtotal, total_count, total_amount, distinct_dates, span_days,
                     comparison_delta, comparison_previous_subtotal, comparison_period_start, comparison_period_end,
-                    annual_scenario, analysis_version, status, version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?)
-                ON CONFLICT (user_id, logical_period_date) DO NOTHING
+                    annual_scenario, analysis_version, alert_rank, status, version, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 0, ?, ?)
+                ON CONFLICT (user_id, logical_period_date, pattern_id) DO NOTHING
                 """)
                 .param(notificationId)
                 .param(userId)
@@ -578,6 +579,7 @@ public class SpendingRadarRepository {
                 .param(group.comparisonPreviousSubtotal() != null ? group.window().block1End() : null)
                 .param(group.annualScenario())
                 .param(RadarTypes.ANALYSIS_VERSION)
+                .param(rank)
                 .param(Timestamp.from(now))
                 .param(Timestamp.from(now))
                 .update();
@@ -614,7 +616,7 @@ public class SpendingRadarRepository {
                            annual_scenario, status, read_at, version, created_at
                     FROM radar_notifications
                     WHERE user_id = ? AND status <> 'WITHDRAWN'
-                    ORDER BY created_at DESC, id DESC
+                    ORDER BY created_at DESC, alert_rank, id DESC
                     LIMIT ?
                     """)
                     .param(userId)
@@ -631,13 +633,16 @@ public class SpendingRadarRepository {
                        annual_scenario, status, read_at, version, created_at
                 FROM radar_notifications
                 WHERE user_id = ? AND status <> 'WITHDRAWN'
-                  AND (created_at < ? OR (created_at = ? AND id < ?))
-                ORDER BY created_at DESC, id DESC
+                  AND (created_at < ? OR (created_at = ? AND (-alert_rank, id) <
+                      (COALESCE((SELECT -n.alert_rank FROM radar_notifications n WHERE n.id = ? AND n.user_id = ?), -1), ?)))
+                ORDER BY created_at DESC, alert_rank, id DESC
                 LIMIT ?
                 """)
                 .param(userId)
                 .param(cursorTs)
                 .param(cursorTs)
+                .param(beforeId)
+                .param(userId)
                 .param(beforeId)
                 .param(limit)
                 .query(SpendingRadarRepository::mapNotification)
@@ -895,8 +900,8 @@ public class SpendingRadarRepository {
 
         int userUpdated = jdbc.sql("""
                 UPDATE radar_user_quota
-                SET reserved_tokens = reserved_tokens + ?, updated_at = ?
-                WHERE user_id = ? AND usage_month = ? AND (reserved_tokens + ?) <= ?
+                SET reserved_tokens = GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?, updated_at = ?
+                WHERE user_id = ? AND usage_month = ? AND (GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?) <= ?
                 """)
                 .param(estimatedTokens).param(ts)
                 .param(userId).param(usageMonth)
@@ -908,8 +913,8 @@ public class SpendingRadarRepository {
 
         int globalUpdated = jdbc.sql("""
                 UPDATE radar_global_quota
-                SET reserved_tokens = reserved_tokens + ?, updated_at = ?
-                WHERE usage_month = ? AND (reserved_tokens + ?) <= ?
+                SET reserved_tokens = GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?, updated_at = ?
+                WHERE usage_month = ? AND (GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?) <= ?
                 """)
                 .param(estimatedTokens).param(ts)
                 .param(usageMonth)
@@ -928,21 +933,23 @@ public class SpendingRadarRepository {
         return true;
     }
 
-    public void recordBilledTokens(long userId, String usageMonth, int billedTokens, Instant now) {
+    public void recordBilledTokens(long userId, String usageMonth, int billedTokens, int reserved, Instant now) {
         if (billedTokens <= 0) {
             return;
         }
+        // Account for this batch only: other reservations may still be in flight.
+        int overage = Math.max(0, billedTokens - reserved);
         Timestamp ts = Timestamp.from(now);
         jdbc.sql("""
                 UPDATE radar_user_quota
-                SET billed_tokens = COALESCE(billed_tokens, 0) + ?, updated_at = ?
+                SET billed_tokens = COALESCE(billed_tokens, 0) + ?, reserved_tokens = reserved_tokens + ?, updated_at = ?
                 WHERE user_id = ? AND usage_month = ?
-                """).param(billedTokens).param(ts).param(userId).param(usageMonth).update();
+                """).param(billedTokens).param(overage).param(ts).param(userId).param(usageMonth).update();
         jdbc.sql("""
                 UPDATE radar_global_quota
-                SET billed_tokens = COALESCE(billed_tokens, 0) + ?, updated_at = ?
+                SET billed_tokens = COALESCE(billed_tokens, 0) + ?, reserved_tokens = reserved_tokens + ?, updated_at = ?
                 WHERE usage_month = ?
-                """).param(billedTokens).param(ts).param(usageMonth).update();
+                """).param(billedTokens).param(overage).param(ts).param(usageMonth).update();
     }
 
     // --- Row mappers ---

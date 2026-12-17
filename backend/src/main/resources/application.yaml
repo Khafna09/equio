@@ -128,6 +128,7 @@ app:
     radar:
       api-enabled: ${APP_INSIGHTS_RADAR_API_ENABLED:false}
       generation-enabled: ${APP_INSIGHTS_RADAR_GENERATION_ENABLED:false}
+      local-preview: ${APP_INSIGHTS_RADAR_LOCAL_PREVIEW:false}
       jev-enabled: ${APP_INSIGHTS_RADAR_JEV_ENABLED:false}
       jev-shadow-only: ${APP_INSIGHTS_RADAR_JEV_SHADOW_ONLY:true}
       include-email-approved: ${APP_INSIGHTS_RADAR_INCLUDE_EMAIL_APPROVED:false}
@@ -135,13 +136,14 @@ app:
       jev-api-key: ${EQUIO_RADAR_JEV_API_KEY:}
       jev-endpoint: ${APP_INSIGHTS_RADAR_JEV_ENDPOINT:https://api.typesafe.ai/v1/systemone}
       jev-model: ${APP_INSIGHTS_RADAR_JEV_MODEL:jev-latest}
-      jev-min-probability: ${APP_INSIGHTS_RADAR_JEV_MIN_PROBABILITY:0.92}
+      jev-min-probability: ${APP_INSIGHTS_RADAR_JEV_MIN_PROBABILITY:0.90}
+      jev-second-pass: ${APP_INSIGHTS_RADAR_JEV_SECOND_PASS:true}
       jev-min-confidence: ${APP_INSIGHTS_RADAR_JEV_MIN_CONFIDENCE:0.85}
       jev-min-margin: ${APP_INSIGHTS_RADAR_JEV_MIN_MARGIN:0.15}
       jev-max-lexical-candidates: ${APP_INSIGHTS_RADAR_MAX_LEXICAL_CANDIDATES:5}
       jev-max-semantic-candidates: ${APP_INSIGHTS_RADAR_MAX_SEMANTIC_CANDIDATES:5}
-      jev-max-tokens-per-run: ${APP_INSIGHTS_RADAR_MAX_TOKENS_PER_RUN:12000}
-      jev-monthly-token-budget-per-user: ${APP_INSIGHTS_RADAR_USER_MONTHLY_TOKENS:50000}
+      jev-max-tokens-per-run: ${APP_INSIGHTS_RADAR_MAX_TOKENS_PER_RUN:20000}
+      jev-monthly-token-budget-per-user: ${APP_INSIGHTS_RADAR_USER_MONTHLY_TOKENS:75000}
       jev-monthly-token-budget-global: ${APP_INSIGHTS_RADAR_GLOBAL_MONTHLY_TOKENS:1000000}
       poll-delay-ms: ${APP_INSIGHTS_RADAR_POLL_DELAY_MS:60000}
       batch-size: ${APP_INSIGHTS_RADAR_BATCH_SIZE:20}

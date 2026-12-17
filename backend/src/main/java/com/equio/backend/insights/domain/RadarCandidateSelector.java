@@ -28,7 +28,7 @@ public final class RadarCandidateSelector {
             Map<String, RadarTypes.PatternPreferenceSnapshot> preferencesByPatternId
     ) {
         if (groups == null || groups.isEmpty()) {
-            return new SelectionResult(Optional.empty(), "NO_HABIT");
+            return new SelectionResult(List.of(), "NO_HABIT");
         }
 
         List<RankedCandidate> eligible = new ArrayList<>();
@@ -68,21 +68,21 @@ public final class RadarCandidateSelector {
 
         if (eligible.isEmpty()) {
             if (currencyMismatchCount > 0 && habitCount == 0) {
-                return new SelectionResult(Optional.empty(), "LIMIT_CURRENCY_MISMATCH");
+                return new SelectionResult(List.of(), "LIMIT_CURRENCY_MISMATCH");
             }
             if (habitCount == 0) {
-                return new SelectionResult(Optional.empty(), "NO_HABIT");
+                return new SelectionResult(List.of(), "NO_HABIT");
             }
             if (mutedCount == habitCount) {
-                return new SelectionResult(Optional.empty(), "ALL_MUTED");
+                return new SelectionResult(List.of(), "ALL_MUTED");
             }
             if (noveltyRejectedCount > 0) {
-                return new SelectionResult(Optional.empty(), "BELOW_NOVELTY_THRESHOLD");
+                return new SelectionResult(List.of(), "BELOW_NOVELTY_THRESHOLD");
             }
             if (lowConfidenceCount > 0) {
-                return new SelectionResult(Optional.empty(), "LOW_IDENTITY_CONFIDENCE");
+                return new SelectionResult(List.of(), "LOW_IDENTITY_CONFIDENCE");
             }
-            return new SelectionResult(Optional.empty(), "NO_ELIGIBLE_CANDIDATE");
+            return new SelectionResult(List.of(), "NO_ELIGIBLE_CANDIDATE");
         }
 
         eligible.sort(Comparator
@@ -93,7 +93,7 @@ public final class RadarCandidateSelector {
                 .thenComparing(Comparator.comparing((RankedCandidate c) -> positiveGrowth(c.group())).reversed())
                 .thenComparing(c -> c.group().patternId()));
 
-        return new SelectionResult(Optional.of(eligible.getFirst().group()), null);
+        return new SelectionResult(eligible.stream().limit(3).map(RankedCandidate::group).toList(), null);
     }
 
     public boolean passesNovelty(RadarTypes.AnalyzedGroup group, RadarTypes.PatternPreferenceSnapshot pref) {
@@ -150,6 +150,7 @@ public final class RadarCandidateSelector {
     private record RankedCandidate(RadarTypes.AnalyzedGroup group, boolean necessary) {
     }
 
-    public record SelectionResult(Optional<RadarTypes.AnalyzedGroup> winner, String discardReason) {
+    public record SelectionResult(List<RadarTypes.AnalyzedGroup> winners, String discardReason) {
+        public Optional<RadarTypes.AnalyzedGroup> winner() { return winners.stream().findFirst(); }
     }
 }

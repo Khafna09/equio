@@ -128,14 +128,14 @@ class RadarEvaluationCoordinatorTest {
         when(repository.findAllPatternStates(1L)).thenReturn(List.of());
         when(repository.findAllActiveSemanticDecisions(eq(1L), any())).thenReturn(Map.of());
         when(eligibilityService.loadEligibleExpenses(eq(1L), any(), eq(0L), any())).thenReturn(snapshot);
-        when(semanticOrchestrator.resolveGroups(eq(1L), any(), any(), anyBoolean(), any(), any(), any()))
+        when(semanticOrchestrator.resolveGroups(eq(1L), any(), any(), anyBoolean(), any(), any(), any(), any()))
                 .thenReturn(new RadarSemanticOrchestrator.ResolutionOutcome(
                         SpendingPatternAnalyzer.buildBaselineBuckets(expenses, new SpendingTextNormalizer(), c -> "v1_" + "a".repeat(64)),
                         List.of(), 0, null));
 
         var outcome = coordinator.processClaimedUser(1L, lease);
         assertEquals(RadarEvaluationCoordinator.EvaluationRunOutcome.DISCARDED_LEASE_LOST, outcome);
-        verify(repository, never()).insertNotificationIfNew(any(), any(), anyLong(), any(), any(), any());
+        verify(repository, never()).insertNotificationIfNew(any(), any(), anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test
@@ -155,7 +155,7 @@ class RadarEvaluationCoordinatorTest {
         when(repository.findAllPatternStates(1L)).thenReturn(List.of());
         when(repository.findAllActiveSemanticDecisions(eq(1L), any())).thenReturn(Map.of());
         when(eligibilityService.loadEligibleExpenses(eq(1L), any(), eq(0L), any())).thenReturn(snapshot);
-        when(semanticOrchestrator.resolveGroups(eq(1L), any(), any(), anyBoolean(), any(), any(), any()))
+        when(semanticOrchestrator.resolveGroups(eq(1L), any(), any(), anyBoolean(), any(), any(), any(), any()))
                 .thenReturn(new RadarSemanticOrchestrator.ResolutionOutcome(
                         SpendingPatternAnalyzer.buildBaselineBuckets(expenses, new SpendingTextNormalizer(), c -> "v1_" + "a".repeat(64)),
                         List.of(), 0, null));
@@ -163,7 +163,7 @@ class RadarEvaluationCoordinatorTest {
         var outcome = coordinator.processClaimedUser(1L, lease);
         assertEquals(RadarEvaluationCoordinator.EvaluationRunOutcome.DISCARDED_DISABLED, outcome);
         verify(repository).completeScheduleRun(eq(1L), eq(lease), eq(false), isNull(), any());
-        verify(repository, never()).insertNotificationIfNew(any(), any(), anyLong(), any(), any(), any());
+        verify(repository, never()).insertNotificationIfNew(any(), any(), anyLong(), any(), any(), anyInt(), any());
     }
 
     @Test

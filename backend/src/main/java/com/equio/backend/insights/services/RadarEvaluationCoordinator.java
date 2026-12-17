@@ -115,7 +115,7 @@ public class RadarEvaluationCoordinator {
 
     /**
      * Evaluates a single claimed user (also directly callable from PostgreSQL integration tests
-     * to verify lease expiration, concurrent edits during inference, and single-notification uniqueness).
+     * to verify lease expiration, concurrent edits during inference, and per-period uniqueness).
      */
     public EvaluationRunOutcome processClaimedUser(long userId, UUID leaseToken) {
         return processClaimedUser(userId, leaseToken, null);
@@ -134,38 +134,8 @@ public class RadarEvaluationCoordinator {
         }
 
         // Phase 2: Pure compute + optional external Jev call (ZERO DB connections held).
-        RadarSemanticOrchestrator.QuotaReserver quotaReserver = new RadarSemanticOrchestrator.QuotaReserver() {
-            @Override
-            public boolean tryReserve(String usageMonth, int estimatedTokens) {
-                Boolean ok = writeTx.execute(txStatus -> {
-                    rls.setUserId(userId);
-                    if (!accessPolicy.isAllowedForUser(userId) || !properties.isJevConfigured()
-                            || !repository.holdsActiveLease(userId, leaseToken, clock.instant())
-                            || repository.findPreferences(userId).filter(p -> p.jevConsentEnabled()
-                                    && p.frequency() != RadarTypes.RadarFrequency.DISABLED
-                                    && p.version() == snapshot.preferences().version()).isEmpty()) {
-                        return false;
-                    }
-                    return repository.tryReserveTokens(
-                            userId,
-                            usageMonth,
-                            estimatedTokens,
-                            properties.getJevMonthlyTokenBudgetPerUser(),
-                            properties.getJevMonthlyTokenBudgetGlobal(),
-                            clock.instant()
-                    );
-                });
-                return Boolean.TRUE.equals(ok);
-            }
-
-            @Override
-            public void recordBilled(String usageMonth, int billedTokens) {
-                writeTx.executeWithoutResult(txStatus -> {
-                    rls.setUserId(userId);
-                    repository.recordBilledTokens(userId, usageMonth, billedTokens, clock.instant());
-                });
-            }
-        };
+        var quotaReserver = quotaFor(userId, snapshot.preferences().version(),
+                () -> repository.holdsActiveLease(userId, leaseToken, clock.instant()));
 
         RadarSemanticOrchestrator.ResolutionOutcome semanticOutcome;
         SpendingPatternAnalyzer.AnalysisResult analysis;
@@ -176,7 +146,9 @@ public class RadarEvaluationCoordinator {
             semanticOutcome = semanticOrchestrator.resolveGroups(
                     userId, snapshot.eligible().expenses(), snapshot.exclusions(),
                     snapshot.preferences().jevConsentEnabled(), snapshot.cachedSemanticDecisions(),
-                    quotaReserver, clock.instant());
+                    quotaReserver, clock.instant(), new RadarSemanticOrchestrator.AlertContext(
+                            snapshot.window(), snapshot.profileCurrency(), snapshot.preferences().maxAmount(),
+                            snapshot.preferences().maxAmountCurrency(), snapshot.patternPreferences()));
             analysis = analyzer.analyze(new SpendingPatternAnalyzer.AnalysisInput(
                     snapshot.window(), snapshot.profileCurrency(), snapshot.preferences().maxAmount(),
                     snapshot.preferences().maxAmountCurrency(), snapshot.eligible().expenses(),
@@ -185,7 +157,7 @@ public class RadarEvaluationCoordinator {
 
         RadarTypes.EvaluationOutcome finalOutcome;
         String discardReason;
-        Optional<RadarTypes.AnalyzedGroup> winner = Optional.empty();
+        List<RadarTypes.AnalyzedGroup> winners = List.of();
 
         if (analysis.initialOutcome() == RadarTypes.EvaluationOutcome.HISTORY_LIMITED
                 || analysis.initialOutcome() == RadarTypes.EvaluationOutcome.LEARNING) {
@@ -196,8 +168,8 @@ public class RadarEvaluationCoordinator {
                     analysis.groups(),
                     snapshot.patternPreferences()
             );
-            winner = selection.winner();
-            if (winner.isPresent()) {
+            winners = selection.winners();
+            if (!winners.isEmpty()) {
                 finalOutcome = RadarTypes.EvaluationOutcome.NOTIFIED;
                 discardReason = null;
             } else {
@@ -213,7 +185,7 @@ public class RadarEvaluationCoordinator {
         // Phase 3: Short write transaction with full revalidation of lease, consent, revision, and period.
         final RadarTypes.EvaluationOutcome outcomeToPersist = finalOutcome;
         final String reasonToPersist = discardReason;
-        final Optional<RadarTypes.AnalyzedGroup> winnerToPersist = winner;
+        final List<RadarTypes.AnalyzedGroup> winnersToPersist = winners;
 
         EvaluationRunOutcome result = writeTx.execute(status -> commitEvaluation(
                 userId,
@@ -223,7 +195,7 @@ public class RadarEvaluationCoordinator {
                 analysis.rowsAnalyzed(),
                 outcomeToPersist,
                 reasonToPersist,
-                winnerToPersist
+                winnersToPersist
         ));
 
         metrics.recordEvaluation(
@@ -233,6 +205,42 @@ public class RadarEvaluationCoordinator {
                 reasonToPersist
         );
         return result != null ? result : EvaluationRunOutcome.SKIPPED_NO_LEASE;
+    }
+
+    RadarSemanticOrchestrator.QuotaReserver quotaFor(long userId, long version,
+                                                     java.util.function.BooleanSupplier stillActive) {
+        return new RadarSemanticOrchestrator.QuotaReserver() {
+            @Override
+            public boolean tryReserve(String usageMonth, int estimatedTokens) {
+                Boolean ok = writeTx.execute(txStatus -> {
+                    rls.setUserId(userId);
+                    if (!accessPolicy.isAllowedForUser(userId) || !properties.isJevConfigured()
+                            || !stillActive.getAsBoolean()
+                            || repository.findPreferences(userId).filter(p -> p.jevConsentEnabled()
+                                    && p.frequency() != RadarTypes.RadarFrequency.DISABLED
+                                    && p.version() == version).isEmpty()) {
+                        return false;
+                    }
+                    return repository.tryReserveTokens(
+                            userId,
+                            usageMonth,
+                            estimatedTokens,
+                            properties.getJevMonthlyTokenBudgetPerUser(),
+                            properties.getJevMonthlyTokenBudgetGlobal(),
+                            clock.instant()
+                    );
+                });
+                return Boolean.TRUE.equals(ok);
+            }
+
+            @Override
+            public void recordBilled(String usageMonth, int billedTokens, int reserved) {
+                writeTx.executeWithoutResult(txStatus -> {
+                    rls.setUserId(userId);
+                    repository.recordBilledTokens(userId, usageMonth, billedTokens, reserved, clock.instant());
+                });
+            }
+        };
     }
 
     private ReadPhaseSnapshot loadReadSnapshot(long userId, UUID leaseToken, Instant now) {
@@ -284,7 +292,7 @@ public class RadarEvaluationCoordinator {
             int rowsAnalyzed,
             RadarTypes.EvaluationOutcome outcome,
             String discardReason,
-            Optional<RadarTypes.AnalyzedGroup> winner
+            List<RadarTypes.AnalyzedGroup> winners
     ) {
         if (!accessPolicy.isAllowedForUser(userId)) {
             return EvaluationRunOutcome.DISCARDED_DISABLED;
@@ -317,7 +325,10 @@ public class RadarEvaluationCoordinator {
                 .toList();
         RadarEligibilityService.EligibleSnapshot currentSnapshot = eligibilityService.loadEligibleExpenses(
                 userId, snapshot.window(), currentPref.version(), currentExclusions);
-        if (!currentSnapshot.dataFingerprint().equals(snapshot.eligible().dataFingerprint())) {
+        var currentStates = new HashMap<String, RadarTypes.PatternPreferenceSnapshot>();
+        repository.findAllPatternStates(userId).forEach(row -> currentStates.put(row.patternId(), row.toDomainSnapshot()));
+        if (!currentSnapshot.dataFingerprint().equals(snapshot.eligible().dataFingerprint())
+                || !currentStates.equals(snapshot.patternPreferences())) {
             repository.rescheduleRetry(userId, leaseToken, commitNow.plusSeconds(60), commitNow);
             return EvaluationRunOutcome.DISCARDED_STALE_REVISION;
         }
@@ -359,17 +370,15 @@ public class RadarEvaluationCoordinator {
         );
 
         boolean notificationCreated = false;
-        if (evaluationInserted && outcome == RadarTypes.EvaluationOutcome.NOTIFIED && winner.isPresent()) {
-            RadarTypes.AnalyzedGroup group = winner.get();
-            notificationCreated = repository.insertNotificationIfNew(
-                    UUID.randomUUID(),
-                    evaluationId,
-                    userId,
-                    snapshot.logicalPeriodDate(),
-                    group,
-                    commitNow
-            );
-            if (notificationCreated) {
+        if (evaluationInserted && outcome == RadarTypes.EvaluationOutcome.NOTIFIED) {
+            int rank = 0;
+            for (var group : winners) {
+                // Inbox cursors encode milliseconds; all three positions must survive pagination.
+                if (!repository.insertNotificationIfNew(UUID.randomUUID(), evaluationId, userId,
+                        snapshot.logicalPeriodDate(), group, ++rank, Instant.ofEpochMilli(commitNow.toEpochMilli()))) {
+                    throw new IllegalStateException("Duplicate Radar pattern for a new evaluation");
+                }
+                notificationCreated = true;
                 repository.upsertPatternBaseline(
                         userId,
                         group.patternId(),

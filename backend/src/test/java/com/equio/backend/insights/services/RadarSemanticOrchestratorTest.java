@@ -1,8 +1,11 @@
 package com.equio.backend.insights.services;
 
 import com.equio.backend.insights.config.RadarProperties;
+import com.equio.backend.insights.domain.RadarEvidenceSanitizer;
 import com.equio.backend.insights.domain.RadarTypes;
 import com.equio.backend.insights.domain.SemanticHabitClient;
+import com.equio.backend.insights.domain.SpendingPatternAnalyzer;
+import com.equio.backend.insights.infrastructure.JevHabitClient;
 import com.equio.backend.insights.domain.SpendingTextNormalizer;
 import com.equio.backend.insights.infrastructure.RadarMetrics;
 import com.equio.backend.insights.repositories.SpendingRadarRepository;
@@ -14,9 +17,11 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -60,7 +65,7 @@ class RadarSemanticOrchestratorTest {
             }
 
             @Override
-            public void recordBilled(String usageMonth, int billedTokens) {
+            public void recordBilled(String usageMonth, int billedTokens, int reserved) {
             }
         };
         var noQuota = orchestrator.resolveGroups(1L, expenses, List.of(), true, Map.of(), exhaustedQuota, NOW);
@@ -88,7 +93,7 @@ class RadarSemanticOrchestratorTest {
         when(client.evaluate(any())).thenReturn(new SemanticHabitClient.SemanticBatchResponse(
                 true,
                 Map.of("q1", new SemanticHabitClient.PairVerdict("q1", RadarTypes.SemanticLabel.SAME_HABIT, 0.96, 0.02, 0.92, true)),
-                280,
+                280, 35,
                 null
         ));
 
@@ -96,7 +101,8 @@ class RadarSemanticOrchestratorTest {
         assertEquals(2, outcome.groups().size());
         assertEquals(1, outcome.newDecisions().size());
         assertTrue(outcome.newDecisions().getFirst().shadowOnly());
-        assertEquals(280, outcome.tokensBilled());
+        assertEquals(315, outcome.tokensBilled());
+        assertEquals(1, outcome.batches());
 
         var p = outcome.newDecisions().getFirst();
         var cached = Map.of(p.fingerprint(), new SpendingRadarRepository.CachedSemanticDecision(
@@ -134,11 +140,12 @@ class RadarSemanticOrchestratorTest {
         assertEquals(1, fromCache.groups().size());
         verify(client, times(1)).evaluate(any());
 
-        // Tighter thresholds must apply to the original scores, not an invented perfect verdict.
+        // A changed threshold invalidates the fingerprint. A failed recheck must not revive the cached link.
         properties.setJevMinProbability(0.98);
+        when(client.evaluate(any())).thenReturn(SemanticHabitClient.SemanticBatchResponse.unavailable("offline"));
         assertEquals(2, orchestrator.resolveGroups(1L, expenses, List.of(), true, cached, alwaysAllowQuota(), NOW)
                 .groups().size());
-        verify(client, times(1)).evaluate(any());
+        verify(client, times(2)).evaluate(any());
         properties.setJevMinProbability(0.92);
 
         // User exclusion vetoes merge even with cached SAME_HABIT
@@ -148,6 +155,235 @@ class RadarSemanticOrchestratorTest {
                 cafePatternId, latteMemberId, RadarTypes.ExclusionScope.VARIANT, null));
         var vetoed = orchestrator.resolveGroups(1L, expenses, exclusion, true, cached, alwaysAllowQuota(), NOW);
         assertEquals(2, vetoed.groups().size());
+    }
+
+    @Test
+    void shortNotesSeparatePackagedCoffeeAndPreserveShadowBaseline() {
+        when(client.evaluate(any())).thenAnswer(call -> {
+            SemanticHabitClient.SemanticBatchRequest request = call.getArgument(0);
+            var answers = new java.util.HashMap<String, SemanticHabitClient.PairVerdict>();
+            for (var q : request.questions()) {
+                assertFalse(q.toString().contains("molido"));
+                answers.put(q.questionId(), new SemanticHabitClient.PairVerdict(q.questionId(),
+                        RadarTypes.SemanticLabel.SAME_HABIT, 0.97, 0.02, 0.95, true));
+            }
+            return new SemanticHabitClient.SemanticBatchResponse(true, answers, 100, null);
+        });
+        properties.setJevShadowOnly(true);
+        verifyCoffeeCase(orchestrator, 6, 60);
+        var comparisons = new java.util.ArrayList<RadarSemanticOrchestrator.Comparison>();
+        var simulated = orchestrator.simulate(1L,
+                RadarPreviewService.samples(RadarPreviewService.Source.COFFEE, LocalDate.of(2026, 12, 14)),
+                List.of(), true, alwaysAllowQuota(), NOW, comparisons);
+        assertEquals(3, comparisons.size()); // direct pairs are planned before any merges
+        assertTrue(comparisons.stream().allMatch(RadarSemanticOrchestrator.Comparison::passed));
+        assertEquals(2, simulated.groups().size());
+        assertTrue(properties.isJevShadowOnly());
+        properties.setJevShadowOnly(false);
+        verifyCoffeeCase(orchestrator, 10, 106);
+    }
+
+    @Test
+    void distinguishesRunCapReservationDenialAndProviderFailure() {
+        var expenses = RadarPreviewService.samples(RadarPreviewService.Source.COFFEE, LocalDate.of(2026, 12, 14));
+        var log = new java.util.ArrayList<RadarSemanticOrchestrator.Comparison>();
+        properties.setJevMaxTokensPerRun(700);
+        when(client.evaluate(any())).thenReturn(new SemanticHabitClient.SemanticBatchResponse(
+                true, Map.of(), 530, 190, null));
+        var result = orchestrator.simulate(1, expenses, List.of(), true, alwaysAllowQuota(), NOW, log);
+        assertTrue(result.tokensEstimated() <= 700);
+        assertEquals(720, result.tokensBilled());
+        assertEquals(2, log.stream().filter(c -> c.verdict().equals("RUN_LIMIT")).count());
+        assertEquals(1, log.stream().filter(c -> c.verdict().equals("INVALID")).count());
+        assertTrue(log.stream().allMatch(c -> c.candidate() != null && c.reference() != null));
+        log.clear();
+        var denied = mock(RadarSemanticOrchestrator.QuotaReserver.class);
+        orchestrator.simulate(1, expenses, List.of(), true, denied, NOW, log);
+        assertEquals(3, log.stream().filter(c -> c.verdict().equals("RESERVATION_DENIED")).count());
+        verify(client).evaluate(any());
+        log.clear();
+        when(client.evaluate(any())).thenReturn(SemanticHabitClient.SemanticBatchResponse.unavailable("offline"));
+        orchestrator.simulate(1, expenses, List.of(), true, alwaysAllowQuota(), NOW, log);
+        assertEquals(1, log.stream().filter(c -> c.verdict().equals("UNAVAILABLE")).count());
+        assertEquals(2, log.stream().filter(c -> c.verdict().equals("PROVIDER_STOP")).count());
+    }
+
+    @Test
+    void promotesDirectVerificationButNeverInfersThroughAnIntermediateVariant() {
+        var rows = new java.util.ArrayList<RadarTypes.EligibleExpense>();
+        var notes = List.of("Café", "Café", "Café", "Cafecito", "Cafecito", "Cafesito",
+                "arroz 250 g", "trigo 250 g", "avena 250 g", "azucar 250 g", "quinua 250 g", "sal 250 g");
+        for (String note : notes) {
+            rows.add(new RadarTypes.EligibleExpense(rows.size() + 1L, 0L,
+                    LocalDate.of(2026, 12, 14).minusDays(rows.size()).atTime(note.equals("Cafesito") ? 21 : 9, 0),
+                    // Keep the second lexical candidate below 0.40 until the two links are known.
+                    BigDecimal.valueOf(note.equals("Cafesito") ? 1 : 10), note, null, null));
+        }
+        for (boolean agree : List.of(false, true)) {
+            var directBatch = new java.util.concurrent.atomic.AtomicInteger();
+            var batches = new java.util.concurrent.atomic.AtomicInteger();
+            doAnswer(call -> {
+                SemanticHabitClient.SemanticBatchRequest request = call.getArgument(0);
+                var answers = new java.util.HashMap<String, SemanticHabitClient.PairVerdict>();
+                int batch = batches.incrementAndGet();
+                for (var q : request.questions()) {
+                    boolean direct = q.candidateText().equalsIgnoreCase("cafesito")
+                            && q.groupRepresentativeText().equalsIgnoreCase("café");
+                    if (direct) directBatch.set(batch);
+                    var label = q.candidateText().startsWith("Caf") && (!direct || agree)
+                            ? RadarTypes.SemanticLabel.SAME_HABIT : RadarTypes.SemanticLabel.DIFFERENT;
+                    answers.put(q.questionId(), new SemanticHabitClient.PairVerdict(q.questionId(),
+                            label, 0.99, 0.01, 0.99, true));
+                }
+                return new SemanticHabitClient.SemanticBatchResponse(true, answers, 500, null);
+            }).when(client).evaluate(any());
+            var result = orchestrator.simulate(1, rows, List.of(), true, alwaysAllowQuota(), NOW, new java.util.ArrayList<>());
+            assertTrue(directBatch.get() > 1);
+            assertEquals(agree ? 6 : 5, result.groups().getFirst().members().size());
+            assertNull(result.tokensBilled());
+            assertEquals(500 * batches.get(), result.input());
+        }
+    }
+
+    @Test
+    @org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable(named = "RADAR_LIVE_FIXTURE", matches = "true")
+    void liveCoffeeFixtureWithSyntheticNotesOnly() {
+        String key = System.getenv("EQUIO_RADAR_JEV_API_KEY");
+        assertTrue(key != null && !key.isBlank(), "Missing fixture key");
+        properties.setJevApiKey(key);
+        var live = new RadarSemanticOrchestrator(new JevHabitClient(properties), properties, identityService, metrics);
+        verifyCoffeeCase(live, 10, 106);
+    }
+
+    private void verifyCoffeeCase(RadarSemanticOrchestrator engine, int count, int subtotal) {
+        LocalDate end = LocalDate.of(2026, 12, 14);
+        var expenses = new java.util.ArrayList<RadarTypes.EligibleExpense>();
+        String[] notes = {"Café", "Latte", "Capuchino", "Café molido 250 g"};
+        int[][] ages = {{0, 3, 6, 9, 12, 14}, {1, 8}, {4, 10}, {2, 11}};
+        int[] prices = {10, 11, 12, 14};
+        for (int i = 0; i < notes.length; i++) {
+            for (int age : ages[i]) {
+                expenses.add(new RadarTypes.EligibleExpense(expenses.size() + 1L, 0L,
+                        end.minusDays(age).atTime(9, 0), BigDecimal.valueOf(prices[i]), notes[i], null, null));
+            }
+        }
+        var result = engine.resolveGroups(1L, expenses, List.of(), true, Map.of(), alwaysAllowQuota(), NOW);
+        var analysis = new SpendingPatternAnalyzer().analyze(new SpendingPatternAnalyzer.AnalysisInput(
+                RadarTypes.RadarWindow.closingOn(end), "PEN", BigDecimal.valueOf(15), "PEN",
+                expenses, result.groups(), List.of()));
+        var coffee = analysis.groups().stream().filter(g -> g.includedCount() >= 4).findFirst().orElseThrow();
+        assertEquals(count, coffee.includedCount(), () -> result.newDecisions().toString());
+        assertEquals(0, coffee.includedSubtotal().compareTo(BigDecimal.valueOf(subtotal)));
+        assertTrue(analysis.groups().stream().anyMatch(g -> g.totalCount() == 2
+                && g.totalAmount().compareTo(BigDecimal.valueOf(28)) == 0));
+    }
+
+    @Test
+    void requiresEvidenceForHighConfidenceAlertAndDropsItWhenBudgetRunsOut() {
+        var end = LocalDate.of(2026, 12, 14);
+        var rows = RadarPreviewService.samples(RadarPreviewService.Source.COFFEE, end);
+        var context = new RadarSemanticOrchestrator.AlertContext(RadarTypes.RadarWindow.closingOn(end),
+                "PEN", BigDecimal.valueOf(15), "PEN", Map.of());
+        when(client.evaluate(any())).thenAnswer(call -> {
+            SemanticHabitClient.SemanticBatchRequest request = call.getArgument(0);
+            var answers = new java.util.HashMap<String, SemanticHabitClient.PairVerdict>();
+            boolean review = SemanticHabitClient.REVIEW_VERSION.equals(request.promptVersion());
+            for (var question : request.questions()) {
+                boolean match = question.groupRepresentativeText().equalsIgnoreCase("café")
+                        && (!review || question.candidateText().equalsIgnoreCase("latte"));
+                answers.put(question.questionId(), new SemanticHabitClient.PairVerdict(question.questionId(),
+                        match ? RadarTypes.SemanticLabel.SAME_HABIT : RadarTypes.SemanticLabel.DIFFERENT,
+                        0.99, 0.01, 0.99, true, match ? "interchangeable_variants" : "conflict"));
+            }
+            return new SemanticHabitClient.SemanticBatchResponse(true, answers, 500, 80, null);
+        });
+        var log = new java.util.ArrayList<RadarSemanticOrchestrator.Comparison>();
+        var outcome = orchestrator.simulate(1, rows, List.of(), true, alwaysAllowQuota(), NOW, log, context);
+        assertEquals(2, outcome.second().pairs());
+        assertEquals(2, log.stream().filter(c -> c.review() != null && c.review().impact()).count());
+        assertEquals(8, outcome.groups().getFirst().members().size());
+        assertEquals(1, outcome.newDecisions().stream().filter(d -> d.acceptedForMerge()
+                && SemanticHabitClient.REVIEW_VERSION.equals(d.promptVersion())).count());
+        properties.setJevMaxTokensPerRun(1500);
+        log.clear();
+        var limited = orchestrator.simulate(1, rows, List.of(), true, alwaysAllowQuota(), NOW, log, context);
+        assertEquals(0, limited.second().pairs());
+        assertEquals(6, limited.groups().getFirst().members().size());
+        assertTrue(log.stream().anyMatch(c -> c.review() != null && c.review().verdict().equals("RUN_LIMIT")));
+    }
+
+    @Test
+    void prioritizesRecurringVariantsBeforeConflictingSharedWordsWithoutCallingJev() {
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        var end = LocalDate.of(2026, 12, 15);
+        // Subset of D002: the same fare and time, but different numbers of recent travel days.
+        addPurchases(rows, end, "combi a la chamba", "Transporte", 7, "2.50", 2, 8, 13, 19, 25);
+        addPurchases(rows, end, "pasje combi al trabajo", "Transporte", 7, "2.50", 4, 23);
+        addPurchases(rows, end, "pasje corredor", "Transporte", 7, "2.50", 9, 21, 34, 46, 59, 71, 84);
+        addPurchases(rows, end, "pasaje corredor", "Transporte", 7, "2.50", 4, 16, 28, 41, 54, 66, 79);
+        addPurchases(rows, end, "cancha serrana", "Comida", 17, "15", 4, 11, 18, 25);
+        addPurchases(rows, end, "pichanga cancha", "Ocio", 20, "10", 2, 30, 58, 86);
+        var context = new RadarSemanticOrchestrator.AlertContext(RadarTypes.RadarWindow.closingOn(end),
+                "PEN", BigDecimal.valueOf(15), "PEN", Map.of());
+        var log = new ArrayList<RadarSemanticOrchestrator.Comparison>();
+        var denied = mock(RadarSemanticOrchestrator.QuotaReserver.class);
+        var outcome = orchestrator.simulate(4L, rows, List.of(), true, denied,
+                Instant.parse("2026-12-16T12:00:00Z"), log, context);
+        verifyNoInteractions(client);
+        assertEquals(0, outcome.batches());
+        var pairs = log.stream().map(c -> Set.of(c.candidate(), c.reference())).toList();
+        int combi = pairs.indexOf(Set.of("pasje combi al trabajo", "combi a la chamba"));
+        assertTrue(combi >= 0, pairs::toString);
+        assertTrue(combi < pairs.indexOf(Set.of("pasje combi al trabajo", "pasje corredor")), pairs::toString);
+        assertTrue(combi < pairs.indexOf(Set.of("pichanga cancha", "cancha serrana")), pairs::toString);
+    }
+
+    private static void addPurchases(List<RadarTypes.EligibleExpense> rows, LocalDate end, String note,
+                                     String category, int hour, String price, int... daysAgo) {
+        for (int age : daysAgo) {
+            rows.add(new RadarTypes.EligibleExpense(rows.size() + 1, 0L, end.minusDays(age - 1L).atTime(hour, 0),
+                    new BigDecimal(price), note, (long) category.hashCode(), category));
+        }
+    }
+
+    @Test
+    void unresolvedRivalsDoNotWinWithoutConfirmation() {
+        var end = LocalDate.of(2026, 12, 15);
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        addPurchases(rows, end, "cafe", "Comida", 8, "6", 2, 6, 11, 16, 23, 28);
+        addPurchases(rows, end, "jugo naranja", "Comida", 11, "7", 4, 11, 17, 23);
+        addPurchases(rows, end, "jugo de naranja", "Comida", 11, "7.50", 7, 15, 26);
+        // Independent histories prevent local consolidation, exposing the D003 conflict to the policy.
+        var states = new java.util.HashMap<String, RadarTypes.PatternPreferenceSnapshot>();
+        for (String note : List.of("jugo naranja", "jugo de naranja")) {
+            var id = identityService.patternId(4L, "note:" + note);
+            states.put(id, new RadarTypes.PatternPreferenceSnapshot(id, RadarTypes.EvidenceType.NOTE,
+                    null, note, false, false, end.minusDays(7), BigDecimal.TEN, "PEN", null, null));
+        }
+        var context = new RadarSemanticOrchestrator.AlertContext(RadarTypes.RadarWindow.closingOn(end),
+                "PEN", BigDecimal.valueOf(15), "PEN", states);
+        record Score(String candidate, String reference, double probability, double runner, double confidence) {}
+        var cache = new java.util.HashMap<String, SpendingRadarRepository.CachedSemanticDecision>();
+        for (var score : List.of(new Score("jugo de naranja", "jugo naranja", 1, 0, 1),
+                new Score("jugo de naranja", "cafe", 0.94, 0.02, 0.92),
+                new Score("jugo naranja", "cafe", 0.38, 0.34, 0.17))) {
+            var evidence = String.join("\u001f", score.candidate(), score.reference(),
+                    "Comida", "Comida", "true:true:0.9:0.85:0.15");
+            var fingerprint = identityService.semanticDecisionFingerprint(4L, SpendingTextNormalizer.NORMALIZER_VERSION,
+                    properties.getJevModel(), SemanticHabitClient.PROMPT_VERSION, false,
+                    "note:" + score.candidate(), "note:" + score.reference(), evidence);
+            cache.put(fingerprint, new SpendingRadarRepository.CachedSemanticDecision(fingerprint,
+                    SpendingTextNormalizer.NORMALIZER_VERSION, properties.getJevModel(), SemanticHabitClient.PROMPT_VERSION,
+                    RadarTypes.SemanticLabel.SAME_HABIT, score.probability(), score.runner(), score.confidence(),
+                    score.probability() >= 0.90, false, NOW.plusSeconds(3600)));
+        }
+        var denied = mock(RadarSemanticOrchestrator.QuotaReserver.class);
+        var outcome = orchestrator.resolveGroups(4L, rows, List.of(), true, cache, denied, NOW, context);
+        int chars = 2 * "jugo de naranja".length() + "jugo naranja".length() + "cafe".length() + 4 * "Comida".length();
+        verify(denied).tryReserve("2026-12", new RadarEvidenceSanitizer().estimateTokens(2, chars));
+        verifyNoInteractions(client);
+        assertEquals(3, outcome.groups().size());
+        assertTrue(outcome.newDecisions().isEmpty());
     }
 
     private List<RadarTypes.EligibleExpense> sampleCafeAndLatte() {
@@ -169,7 +405,7 @@ class RadarSemanticOrchestratorTest {
             }
 
             @Override
-            public void recordBilled(String usageMonth, int billedTokens) {
+            public void recordBilled(String usageMonth, int billedTokens, int reserved) {
             }
         };
     }

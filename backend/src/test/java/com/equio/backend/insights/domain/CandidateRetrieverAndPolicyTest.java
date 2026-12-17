@@ -30,6 +30,23 @@ class CandidateRetrieverAndPolicyTest {
         var capped = retriever.retrieve(latte, List.of(cafeRep, cafecitoRep, busRep), 1, 1, 0);
         assertEquals(1, capped.candidates().size());
         assertEquals(2, capped.skippedPairs());
+        var nearby = retriever.retrieve(latte, List.of(cafeRep, busRep), 0, 1, 0,
+                rep -> rep.groupId().equals("g_cafe") ? 1 : 9);
+        assertEquals("g_cafe", nearby.candidates().getFirst().representative().groupId());
+        assertEquals(1, nearby.skippedPairs());
+    }
+
+    @Test
+    void locallyResolvedGroupsDoNotCrowdOutUnrelatedExplorationSlots() {
+        var variant = variant("note:americano", "v", "americano", 1L, "Comida");
+        var juice = representative("juice", "note:jugo naranja", "jugo naranja", 1L, "Comida");
+        var coffee = representative("coffee", "note:cafe", "cafe", 1L, "Comida");
+        var result = retriever.retrieve(variant, List.of(juice, coffee), 5, 1, 0,
+                rep -> rep == juice ? 0 : 1, Set.of("juice"));
+        assertEquals(List.of(coffee), result.candidates().stream().map(CandidateRetriever.ScoredCandidate::representative).toList());
+        var typo = variant("note:jugo naranj", "w", "jugo naranj", 1L, "Comida");
+        var lexical = retriever.retrieve(typo, List.of(juice), 1, 0, 0, rep -> 0, Set.of("juice"));
+        assertEquals(juice, lexical.candidates().getFirst().representative());
     }
 
     @Test
@@ -55,6 +72,8 @@ class CandidateRetrieverAndPolicyTest {
         var catVeto = policy.preCheck(medVar, busRep, Set.of());
         assertFalse(catVeto.allowed());
         assertEquals("INCOMPATIBLE_CATEGORY", catVeto.reason());
+        assertFalse(policy.preCheck(cafeVar, busRep, Set.of()).allowed());
+        assertTrue(policy.preCheck(variant("note:cafe", "v", "Cafe", null, null), busRep, Set.of()).allowed());
     }
 
     @Test

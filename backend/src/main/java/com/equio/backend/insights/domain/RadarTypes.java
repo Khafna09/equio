@@ -17,7 +17,7 @@ public final class RadarTypes {
     public static final int MIN_CONTINUITY_DISTINCT_DATES = 3;
     public static final int MIN_NOVELTY_NEW_DATES = 2;
     public static final BigDecimal MIN_NOVELTY_RELATIVE_DELTA = new BigDecimal("0.25");
-    public static final String ANALYSIS_VERSION = "v1";
+    public static final String ANALYSIS_VERSION = "v3";
 
     private RadarTypes() {
     }

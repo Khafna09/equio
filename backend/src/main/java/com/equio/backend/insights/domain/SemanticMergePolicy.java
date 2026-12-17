@@ -18,6 +18,9 @@ import java.util.Set;
 public final class SemanticMergePolicy {
     private static final Set<Set<String>> INCOMPATIBLE_CATEGORY_PAIRS = Set.of(
             Set.of("salud", "transporte"),
+            Set.of("comida", "transporte"),
+            Set.of("alimentacion", "transporte"),
+            Set.of("food", "transport"),
             Set.of("salud", "entretenimiento"),
             Set.of("health", "transport"),
             Set.of("health", "entertainment"),
@@ -161,8 +164,16 @@ public final class SemanticMergePolicy {
     }
 
     public boolean passesThresholds(SemanticHabitClient.PairVerdict verdict) {
+        return verdict.label() == RadarTypes.SemanticLabel.SAME_HABIT && hasEvidence(verdict);
+    }
+
+    public boolean rulesOutRival(SemanticHabitClient.PairVerdict verdict) {
+        return (verdict.label() == RadarTypes.SemanticLabel.RELATED_BUT_DISTINCT
+                || verdict.label() == RadarTypes.SemanticLabel.DIFFERENT) && hasEvidence(verdict);
+    }
+
+    private boolean hasEvidence(SemanticHabitClient.PairVerdict verdict) {
         return verdict.valid()
-                && verdict.label() == RadarTypes.SemanticLabel.SAME_HABIT
                 && verdict.chosenProbability() >= minProbability
                 && verdict.confidence() >= minConfidence
                 && verdict.margin() >= minMargin;
@@ -203,6 +214,10 @@ public final class SemanticMergePolicy {
             String targetGroupId,
             String reason
     ) {
+        public boolean hasRivalConflict() {
+            return "RIVAL_GROUP_AMBIGUITY".equals(reason);
+        }
+
         public static MergeDecision abstain(String reason) {
             return new MergeDecision(false, false, false, null, reason);
         }

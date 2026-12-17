@@ -48,7 +48,7 @@ class JevHabitClientTest {
                               }
                             }
                           },
-                          "usage": { "input_tokens": 310 }
+                          "usage": { "input_tokens": 310, "output_tokens": 42 }
                         }
                         """, MediaType.APPLICATION_JSON));
 
@@ -56,6 +56,7 @@ class JevHabitClientTest {
         server.verify();
         assertTrue(resp.available());
         assertEquals(310, resp.billedInputTokens());
+        assertEquals(42, resp.billedOutputTokens());
         var verdict = resp.verdicts().get("q1");
         assertTrue(verdict.valid());
         assertEquals(RadarTypes.SemanticLabel.SAME_HABIT, verdict.label());

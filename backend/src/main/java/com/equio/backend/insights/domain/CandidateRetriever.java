@@ -2,19 +2,82 @@ package com.equio.backend.insights.domain;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.ToDoubleFunction;
+import java.util.regex.Pattern;
 
 /**
  * Pure Stage 3 candidate retriever.
- * Combines character trigrams + normalized Levenshtein edit similarity with a bounded
- * non-lexical semantic exploration set so synonymous habits without shared characters
- * (e.g. "café" vs "latte") can still be presented to Stage 4 without quadratic blowup.
+ * Precompute lexical features once per distinct note in this evaluation. Only the
+ * shortlist is capped: comparing with earlier representatives is still quadratic.
  */
 public final class CandidateRetriever {
     private static final double MIN_LEXICAL_SCORE = 0.22;
+    private static final Pattern WORD = Pattern.compile("\\p{L}{3,}");
+    private static final Pattern DIMINUTIVE = Pattern.compile("(?:cit|it)(?:a|o)s?$");
+    private final Map<String, Features> features = new HashMap<>();
+    private final Map<String, Integer> frequency = new HashMap<>();
+
+    public CandidateRetriever() {
+        this(List.of());
+    }
+
+    public CandidateRetriever(List<String> notes) {
+        for (String note : notes) {
+            if (features.containsKey(note)) continue;
+            Features entry = Features.of(note);
+            features.put(note, entry);
+            for (String word : entry.words()) frequency.merge(word, 1, Integer::sum);
+        }
+    }
+
+    // Hints only: never use a stem as a pattern ID, merge decision or display label.
+    private record Features(String text, Set<String> grams, Set<String> words) {
+        static Features of(String text) {
+            var words = new HashSet<String>();
+            var matcher = WORD.matcher(text);
+            while (matcher.find()) {
+                String word = matcher.group();
+                String stem = DIMINUTIVE.matcher(word).replaceFirst("");
+                if (stem.length() < 3) stem = word;
+                // Track terminal vowels consistently across inflected forms.
+                if (stem.length() >= 5 && "aeo".indexOf(stem.charAt(stem.length() - 1)) >= 0) {
+                    stem = stem.substring(0, stem.length() - 1);
+                }
+                words.add(stem);
+            }
+            return new Features(text, trigrams(text), words);
+        }
+    }
+
+    private Features describe(String text) {
+        Features entry = features.get(text);
+        return entry != null ? entry : Features.of(text);
+    }
+
+    private double similarity(Features a, Features b) {
+        double overlap = jaccard(a.grams(), b.grams());
+        // Don't allocate an edit-distance matrix row for unrelated strings.
+        double whole = overlap == 0 ? 0 : 0.55 * overlap + 0.45 * normalizedEditSimilarity(a.text(), b.text());
+        double support = 0;
+        int shared = 0;
+        for (String word : a.words()) {
+            if (!b.words().contains(word)) continue;
+            // A rare item name is more informative than a term repeated across many notes.
+            int occurrences = frequency.getOrDefault(word, 1);
+            double specificity = Math.sqrt(3.0 / Math.max(3, occurrences));
+            if (word.length() == 3) specificity *= 0.72;
+            support = Math.max(support, specificity);
+            shared++;
+        }
+        if (shared == 0) return whole;
+        double coverage = 2.0 * shared / (a.words().size() + b.words().size());
+        return Math.max(whole, support * (0.40 + 0.40 * coverage) + 0.15 * whole);
+    }
 
     public RetrievalResult retrieve(
             VariantProfile target,
@@ -23,24 +86,39 @@ public final class CandidateRetriever {
             int maxSemanticCandidates,
             int rotationOffset
     ) {
+        return retrieve(target, representatives, maxLexicalCandidates, maxSemanticCandidates, rotationOffset, rep -> 0);
+    }
+
+    public RetrievalResult retrieve(
+            VariantProfile target, List<GroupRepresentative> representatives,
+            int maxLexicalCandidates, int maxSemanticCandidates, int rotationOffset,
+            ToDoubleFunction<GroupRepresentative> localDistance
+    ) {
+        return retrieve(target, representatives, maxLexicalCandidates, maxSemanticCandidates, rotationOffset,
+                localDistance, Set.of());
+    }
+
+    public RetrievalResult retrieve(
+            VariantProfile target, List<GroupRepresentative> representatives,
+            int maxLexicalCandidates, int maxSemanticCandidates, int rotationOffset,
+            ToDoubleFunction<GroupRepresentative> localDistance, Set<String> lexicalOnlyGroups
+    ) {
         if (target == null || !target.normalized().usefulNote() || representatives == null || representatives.isEmpty()) {
             return new RetrievalResult(List.of(), 0);
         }
 
         List<ScoredCandidate> lexical = new ArrayList<>();
         List<GroupRepresentative> nonLexical = new ArrayList<>();
+        var source = describe(target.normalized().asciiFolded());
 
         for (GroupRepresentative rep : representatives) {
             if (rep.canonicalKey().equals(target.canonicalKey())) {
                 continue;
             }
-            double score = combinedLexicalSimilarity(
-                    target.normalized().asciiFolded(),
-                    rep.normalized().asciiFolded()
-            );
+            double score = similarity(source, describe(rep.normalized().asciiFolded()));
             if (score >= MIN_LEXICAL_SCORE) {
                 lexical.add(new ScoredCandidate(rep, score, CandidateSource.LEXICAL));
-            } else {
+            } else if (!lexicalOnlyGroups.contains(rep.groupId())) {
                 nonLexical.add(rep);
             }
         }
@@ -49,34 +127,26 @@ public final class CandidateRetriever {
                 .thenComparing(c -> c.representative().groupId()));
 
         List<ScoredCandidate> selected = new ArrayList<>();
-        Set<String> seenGroups = new LinkedHashSet<>();
 
         int lexicalCap = Math.max(0, maxLexicalCandidates);
         int lexicalTaken = Math.min(lexicalCap, lexical.size());
         for (int i = 0; i < lexicalTaken; i++) {
             ScoredCandidate candidate = lexical.get(i);
             selected.add(candidate);
-            seenGroups.add(candidate.representative().groupId());
         }
         int skippedLexical = Math.max(0, lexical.size() - lexicalTaken);
 
         // Diverse semantic exploration for non-lexical variants (does not require matching category when optional).
-        nonLexical.sort(Comparator.comparing(GroupRepresentative::groupId));
+        nonLexical.sort(Comparator.comparingDouble(localDistance)
+                .thenComparing(GroupRepresentative::groupId));
         int semanticCap = Math.max(0, maxSemanticCandidates);
-        int semanticTaken = 0;
-        if (semanticCap > 0 && !nonLexical.isEmpty()) {
-            int size = nonLexical.size();
-            int start = Math.floorMod(rotationOffset, size);
-            for (int i = 0; i < size && semanticTaken < semanticCap; i++) {
-                GroupRepresentative rep = nonLexical.get((start + i) % size);
-                if (seenGroups.add(rep.groupId())) {
-                    selected.add(new ScoredCandidate(rep, 0.0, CandidateSource.SEMANTIC_EXPLORATION));
-                    semanticTaken++;
-                }
-            }
+        int skippedSemantic = Math.max(0, nonLexical.size() - semanticCap);
+        for (int i = 0; i < Math.min(semanticCap, nonLexical.size()); i++) {
+            // Keep one rotating slot to explore unrelated-looking synonyms.
+            int index = i > 0 && i == semanticCap - 1
+                    ? i + Math.floorMod(rotationOffset, nonLexical.size() - i) : i;
+            selected.add(new ScoredCandidate(nonLexical.get(index), 0.0, CandidateSource.SEMANTIC_EXPLORATION));
         }
-        int skippedSemantic = Math.max(0, nonLexical.size() - semanticTaken);
-
         return new RetrievalResult(selected, skippedLexical + skippedSemantic);
     }
 
@@ -93,8 +163,10 @@ public final class CandidateRetriever {
     }
 
     public static double trigramJaccard(String a, String b) {
-        Set<String> setA = trigrams(a);
-        Set<String> setB = trigrams(b);
+        return jaccard(trigrams(a), trigrams(b));
+    }
+
+    private static double jaccard(Set<String> setA, Set<String> setB) {
         if (setA.isEmpty() || setB.isEmpty()) {
             return 0.0;
         }
