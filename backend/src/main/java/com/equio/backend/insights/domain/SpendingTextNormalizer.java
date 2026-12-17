@@ -22,7 +22,12 @@ public final class SpendingTextNormalizer {
     private static final Pattern HAS_TWO_ALNUM = Pattern.compile(".*[\\p{L}\\p{N}].*[\\p{L}\\p{N}].*");
     private static final Pattern PACKAGED_GOODS = Pattern.compile(
             "(?i)(?:\\b\\d+(?:[.,]\\d+)?\\s*(?:g|gr|gramos|kg|kilo|kilos|ml|l|lt|litro|litros|oz|lb|unid|unidades|pack)\\b"
-                    + "|\\b(?:molido|en\\s+grano|bolsa|caja|paquete|sixpack|docena|fardo|saco|frasco|pote|botellon|bidon)\\b)");
+                    + "|\\b(?:molido|en\\s+grano|bolsa|caja|sixpack|docena|fardo|saco|frasco|pote|botellon|bidon)\\b)");
+    private static final Pattern WORD_PAQUETE = Pattern.compile("(?i)\\bpaquete\\b");
+    private static final Pattern NON_GROCERY_PACKAGE_CONTEXT = Pattern.compile(
+            "(?i)\\b(?:envio|envios|enviar|encomienda|encomiendas|courier|correo|postal|despacho|recojo|entrega"
+                    + "|megas|mb|gb|gigas|datos|internet|saldo|minutos|sms|llamadas|recarga|plan|prepago|postpago|chip|roaming"
+                    + "|turistico|turismo|viaje|viajes|tv|cable|streaming)\\b");
     private static final Pattern DELIVERY_SERVICE = Pattern.compile(
             "(?i)\\b(?:uber\\s+eats|didi\\s+food|rappi|pedidos\\s*ya|glovo|cornershop)\\b");
 
@@ -65,7 +70,7 @@ public final class SpendingTextNormalizer {
                 && HAS_TWO_ALNUM.matcher(cleaned).matches()
                 && !PAYMENT_ONLY_NOTES.contains(asciiFolded);
         boolean genericMerchant = useful && GENERIC_MERCHANTS.contains(asciiFolded);
-        boolean packaged = useful && PACKAGED_GOODS.matcher(asciiFolded).find();
+        boolean packaged = useful && isPackagedGoods(asciiFolded);
         boolean delivery = useful && DELIVERY_SERVICE.matcher(asciiFolded).find();
 
         return new NormalizedNote(
@@ -97,6 +102,14 @@ public final class SpendingTextNormalizer {
             return false;
         }
         return true;
+    }
+
+    private static boolean isPackagedGoods(String asciiFolded) {
+        if (PACKAGED_GOODS.matcher(asciiFolded).find()) {
+            return true;
+        }
+        return WORD_PAQUETE.matcher(asciiFolded).find()
+                && !NON_GROCERY_PACKAGE_CONTEXT.matcher(asciiFolded).find();
     }
 
     public static String foldDiacritics(String input) {

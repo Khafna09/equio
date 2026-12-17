@@ -188,22 +188,29 @@ class JevHabitClientTest {
     }
 
     @Test
-    void aggregatesSplitPositiveProbabilityMassInReviewPass() {
+    void usesThreeChoiceReviewContractWithoutSplittingPositiveMass() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         JevHabitClient client = new JevHabitClient(ENDPOINT, "test-secret-key", builder.build(), 0L);
 
         server.expect(once(), requestTo(ENDPOINT))
+                .andExpect(request -> {
+                    String body = request.getBody().toString();
+                    assertTrue(body.contains("\"same_habit\""));
+                    assertTrue(body.contains("\"conflict\""));
+                    assertTrue(body.contains("\"insufficient_evidence\""));
+                    assertFalse(body.contains("equivalent_wording"), "v8-review must not split positive choice");
+                    assertFalse(body.contains("interchangeable_variants"), "v8-review must not split positive choice");
+                })
                 .andRespond(withSuccess("""
                         {
                           "answers": {
                             "q1": {
                               "type": "choice",
-                              "choice": "equivalent_wording",
-                              "confidence": 0.89,
+                              "choice": "same_habit",
+                              "confidence": 0.94,
                               "probabilities": {
-                                "equivalent_wording": 0.54,
-                                "interchangeable_variants": 0.44,
+                                "same_habit": 0.98,
                                 "conflict": 0.01,
                                 "insufficient_evidence": 0.01
                               }
@@ -213,14 +220,13 @@ class JevHabitClientTest {
                               "choice": "conflict",
                               "confidence": 0.90,
                               "probabilities": {
-                                "equivalent_wording": 0.20,
-                                "interchangeable_variants": 0.15,
+                                "same_habit": 0.35,
                                 "conflict": 0.60,
                                 "insufficient_evidence": 0.05
                               }
                             }
                           },
-                          "usage": { "input_tokens": 600, "output_tokens": 60 }
+                          "usage": { "input_tokens": 560, "output_tokens": 50 }
                         }
                         """, MediaType.APPLICATION_JSON));
 
@@ -228,7 +234,7 @@ class JevHabitClientTest {
                 "jev-latest",
                 SemanticHabitClient.REVIEW_VERSION,
                 List.of(
-                        new SemanticHabitClient.PairQuestion("q1", "cand_1", "chifles salados", "Comida", "grp_1", "chifles", List.of(), "Comida"),
+                        new SemanticHabitClient.PairQuestion("q1", "cand_1", "gaseosa helada", "Comida", "grp_1", "gaseosa", List.of(), "Comida"),
                         new SemanticHabitClient.PairQuestion("q2", "cand_2", "sánguche pavo", "Comida", "grp_2", "sánguche pollo", List.of(), "Comida")
                 )
         );
@@ -237,8 +243,9 @@ class JevHabitClientTest {
         var q1 = resp.verdicts().get("q1");
         assertTrue(q1.valid());
         assertEquals(RadarTypes.SemanticLabel.SAME_HABIT, q1.label());
-        assertEquals("equivalent_wording", q1.evidence());
+        assertEquals("same_habit", q1.evidence());
         assertEquals(0.98, q1.chosenProbability(), 0.0001);
+        assertEquals(0.94, q1.confidence(), 0.0001);
         assertEquals(0.01, q1.runnerUpProbability(), 0.0001);
         assertEquals(0.97, q1.margin(), 0.0001);
 

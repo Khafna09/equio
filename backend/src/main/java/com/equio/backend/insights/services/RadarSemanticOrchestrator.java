@@ -282,8 +282,11 @@ public class RadarSemanticOrchestrator {
                 var decision = policy.decide(variant, direct, exclusionsByPattern, shadowOnly);
                 if (decision.hasRivalConflict()) rivalSources.add(bucket.patternId());
                 var target = roots.get(decision.targetGroupId());
-                if (decision.applyMerge() && target != null && policy.canJoinWithoutTransitiveConflict(
-                        variant, target.variants, exclusionsByPattern.getOrDefault(target.patternId, Set.of()))) {
+                if (decision.applyMerge() && target != null
+                        && policy.canJoinWithoutTransitiveConflict(variant, target.variants,
+                                exclusionsByPattern.getOrDefault(target.patternId, Set.of()))
+                        && !hasFailedDirectSiblingEvaluation(bucket.patternId(), target.patternId,
+                                target.memberPatternIds, evaluations, policy)) {
                     target.mergeIn(bucket, variant);
                     membership.put(bucket.patternId(), target.patternId);
                 } else {
@@ -295,6 +298,47 @@ public class RadarSemanticOrchestrator {
             roots.values().forEach(g -> resolved.add(g.toGroupBucket()));
             resolved.addAll(categoryBuckets);
             return new Grouping(resolved, membership, rivalSources);
+        }
+
+        // Prevent star-merges (B~A and C~A pulling B and C together) when a direct evaluation
+        // between the joining candidate and an already-merged member failed thresholds.
+        private static boolean hasFailedDirectSiblingEvaluation(
+                String candidateId,
+                String rootId,
+                Set<String> memberPatternIds,
+                Map<String, List<SemanticMergePolicy.CandidateEvaluation>> evaluations,
+                SemanticMergePolicy policy
+        ) {
+            if (memberPatternIds.size() <= 1) {
+                return false;
+            }
+            for (String memberId : memberPatternIds) {
+                if (memberId.equals(rootId) || memberId.equals(candidateId)) {
+                    continue;
+                }
+                if (hasFailedDirectPair(candidateId, memberId, evaluations, policy)
+                        || hasFailedDirectPair(memberId, candidateId, evaluations, policy)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean hasFailedDirectPair(
+                String sourceId,
+                String targetId,
+                Map<String, List<SemanticMergePolicy.CandidateEvaluation>> evaluations,
+                SemanticMergePolicy policy
+        ) {
+            for (var eval : evaluations.getOrDefault(sourceId, List.of())) {
+                if (eval.group().groupId().equals(targetId)
+                        && eval.verdict() != null
+                        && eval.verdict().valid()
+                        && !policy.passesThresholds(eval.verdict())) {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
@@ -832,6 +876,7 @@ public class RadarSemanticOrchestrator {
         final String fallbackLabel;
         final List<SpendingPatternAnalyzer.GroupedExpense> members;
         final List<CandidateRetriever.VariantProfile> variants;
+        final Set<String> memberPatternIds;
 
         private MutableGroup(
                 String patternId,
@@ -845,6 +890,7 @@ public class RadarSemanticOrchestrator {
             this.fallbackLabel = fallbackLabel;
             this.members = new ArrayList<>(members);
             this.variants = new ArrayList<>(variants);
+            this.memberPatternIds = new HashSet<>(Set.of(patternId));
         }
 
         static MutableGroup from(SpendingPatternAnalyzer.GroupBucket bucket, CandidateRetriever.VariantProfile variant) {
@@ -860,6 +906,7 @@ public class RadarSemanticOrchestrator {
         void mergeIn(SpendingPatternAnalyzer.GroupBucket other, CandidateRetriever.VariantProfile variant) {
             this.members.addAll(other.members());
             this.variants.add(variant);
+            this.memberPatternIds.add(other.patternId());
         }
 
         CandidateRetriever.GroupRepresentative toRepresentative() {

@@ -193,11 +193,11 @@ class RadarSemanticOrchestratorTest {
     void distinguishesRunCapReservationDenialAndProviderFailure() {
         var expenses = RadarPreviewService.samples(RadarPreviewService.Source.COFFEE, LocalDate.of(2026, 12, 14));
         var log = new java.util.ArrayList<RadarSemanticOrchestrator.Comparison>();
-        properties.setJevMaxTokensPerRun(700);
+        properties.setJevMaxTokensPerRun(850);
         when(client.evaluate(any())).thenReturn(new SemanticHabitClient.SemanticBatchResponse(
                 true, Map.of(), 530, 190, null));
         var result = orchestrator.simulate(1, expenses, List.of(), true, alwaysAllowQuota(), NOW, log);
-        assertTrue(result.tokensEstimated() <= 700);
+        assertTrue(result.tokensEstimated() <= 850);
         assertEquals(530, result.tokensBilled());
         assertEquals(190, result.output());
         assertEquals(2, log.stream().filter(c -> c.verdict().equals("RUN_LIMIT")).count());
@@ -297,11 +297,12 @@ class RadarSemanticOrchestratorTest {
             var answers = new java.util.HashMap<String, SemanticHabitClient.PairVerdict>();
             boolean review = SemanticHabitClient.REVIEW_VERSION.equals(request.promptVersion());
             for (var question : request.questions()) {
-                boolean match = question.groupRepresentativeText().equalsIgnoreCase("café")
-                        && (!review || question.candidateText().equalsIgnoreCase("latte"));
+                // All three coffee pairs agree in pass 1 (no sibling contradiction); pass 2 confirms only Latte.
+                boolean match = !review || (question.groupRepresentativeText().equalsIgnoreCase("café")
+                        && question.candidateText().equalsIgnoreCase("latte"));
                 answers.put(question.questionId(), new SemanticHabitClient.PairVerdict(question.questionId(),
                         match ? RadarTypes.SemanticLabel.SAME_HABIT : RadarTypes.SemanticLabel.DIFFERENT,
-                        0.99, 0.01, 0.99, true, match ? "interchangeable_variants" : "conflict"));
+                        0.99, 0.01, 0.99, true, match ? "same_habit" : "conflict"));
             }
             return new SemanticHabitClient.SemanticBatchResponse(true, answers, 500, 80, null);
         });
@@ -410,7 +411,7 @@ class RadarSemanticOrchestratorTest {
             double prob = review ? 0.91 : 0.85;
             return new SemanticHabitClient.SemanticBatchResponse(true,
                     Map.of("q1", new SemanticHabitClient.PairVerdict("q1",
-                            RadarTypes.SemanticLabel.SAME_HABIT, prob, 0.05, 0.90, true, "interchangeable_variants")),
+                            RadarTypes.SemanticLabel.SAME_HABIT, prob, 0.05, 0.90, true, "same_habit")),
                     400, 40, null);
         });
 
@@ -461,6 +462,43 @@ class RadarSemanticOrchestratorTest {
                         && !"LOW_PRIORITY".equals(c.verdict()) && !"RUN_LIMIT".equals(c.verdict()))
                 .count();
         assertTrue(evaluatedAgainstCafe <= 3, "Expected <= 3 exploration pairs against cafe, got " + evaluatedAgainstCafe);
+    }
+
+    @Test
+    void blocksStarMergeWhenDirectSiblingEvaluationDidNotPass() {
+        var end = LocalDate.of(2026, 12, 16);
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        // Descending counts ensure "pan queso" is root, "pan de queso" merges first, then "pan con queso" is checked.
+        addPurchases(rows, end, "pan queso", "Comida", 8, "6.00", 1, 5, 10, 18);
+        addPurchases(rows, end, "pan de queso", "Comida", 8, "6.00", 2, 12, 22);
+        addPurchases(rows, end, "pan con queso", "Comida", 8, "6.00", 3, 15);
+        properties.setJevSecondPass(false);
+
+        when(client.evaluate(any())).thenAnswer(call -> {
+            SemanticHabitClient.SemanticBatchRequest request = call.getArgument(0);
+            var answers = new java.util.HashMap<String, SemanticHabitClient.PairVerdict>();
+            for (var q : request.questions()) {
+                var pair = Set.of(q.candidateText().toLowerCase(), q.groupRepresentativeText().toLowerCase());
+                boolean siblingPair = pair.equals(Set.of("pan de queso", "pan con queso"));
+                if (siblingPair) {
+                    answers.put(q.questionId(), new SemanticHabitClient.PairVerdict(
+                            q.questionId(), RadarTypes.SemanticLabel.SAME_HABIT, 0.58, 0.28, 0.44, true));
+                } else {
+                    answers.put(q.questionId(), new SemanticHabitClient.PairVerdict(
+                            q.questionId(), RadarTypes.SemanticLabel.SAME_HABIT, 0.99, 0.01, 0.99, true));
+                }
+            }
+            return new SemanticHabitClient.SemanticBatchResponse(true, answers, 400, 40, null);
+        });
+
+        var log = new ArrayList<RadarSemanticOrchestrator.Comparison>();
+        var result = orchestrator.simulate(1L, rows, List.of(), true, alwaysAllowQuota(), NOW, log);
+        assertTrue(log.stream().anyMatch(c ->
+                Set.of(c.candidate().toLowerCase(), c.reference().toLowerCase())
+                        .equals(Set.of("pan de queso", "pan con queso")) && !c.passed()),
+                () -> "Expected failed direct sibling evaluation in log: " + log);
+        var sizes = result.groups().stream().map(g -> g.members().size()).sorted().toList();
+        assertEquals(List.of(2, 7), sizes, "pan con queso must stay separate from pan queso + pan de queso");
     }
 
     private List<RadarTypes.EligibleExpense> sampleCafeAndLatte() {

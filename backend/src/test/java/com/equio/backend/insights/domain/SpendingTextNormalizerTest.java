@@ -66,4 +66,18 @@ class SpendingTextNormalizerTest {
         assertTrue(uberEats.deliveryService());
         assertNotEquals(uber.baselineKey(), uberEats.baselineKey());
     }
+
+    @Test
+    void excludesServiceAndTelecomPackagesFromPackagedGoodsFlag() {
+        for (String service : new String[]{"envío paquete", "envio de paquete", "paquete courier",
+                "paquete de megas", "paquete datos", "paquete internet", "paquete turístico"}) {
+            assertFalse(normalizer.normalize(service).packagedGoods(),
+                    "Expected packagedGoods=false for: " + service);
+        }
+        for (String grocery : new String[]{"paquete galletas", "paquete de café", "paquete fideos 500 g",
+                "gaseosa 3L", "arroz bolsa 5kg"}) {
+            assertTrue(normalizer.normalize(grocery).packagedGoods(),
+                    "Expected packagedGoods=true for: " + grocery);
+        }
+    }
 }

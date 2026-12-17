@@ -54,10 +54,11 @@ public final class RadarEvidenceSanitizer {
 
     /**
      * Shared instructions and full criteria live once in state.rules per batch; each question carries
-     * compact choice labels and a short reference. Verify against reported input tokens after prompt changes.
+     * compact choice labels and a short reference. Calibrated against D005 reported input tokens
+     * (17,311 input across 59 pairs in 9 batches, ~3.7% headroom). Recalibrate after prompt changes.
      */
     public int estimateTokens(int pairCount, int totalChars) {
-        int framing = 450 + (pairCount * 170);
+        int framing = 480 + (pairCount * 215);
         int content = (int) Math.ceil(totalChars / 2.0);
         return framing + content;
     }
