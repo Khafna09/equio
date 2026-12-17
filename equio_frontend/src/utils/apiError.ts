@@ -27,6 +27,13 @@ function safeMessage(value: unknown, fallback: string): string {
 }
 
 const ERROR_TRANSLATION_KEYS: Record<string, string> = {
+  DRAFT_VERSION_CONFLICT: 'history.emailDrafts.conflict',
+  DRAFT_MATCH_CHANGED: 'history.emailDrafts.conflict',
+  DRAFT_POSSIBLE_DUPLICATE: 'history.emailDrafts.conflict',
+  DRAFT_ALREADY_RESOLVED: 'history.emailDrafts.conflict',
+  DRAFT_CURRENCY_MISMATCH: 'history.emailDrafts.currencyError',
+  DRAFT_NOT_EXPENSE: 'history.emailDrafts.notExpense',
+  DRAFT_EXPENSE_CONFIRMATION_REQUIRED: 'history.emailDrafts.confirm',
   CATEGORY_IN_USE: 'apiErrors.categoryInUse',
   MOVEMENT_CLOSED_PERIOD: 'apiErrors.movementClosedPeriod',
   MOVEMENT_MANAGED_BY_GOAL: 'apiErrors.movementManagedByGoal',

@@ -29,19 +29,15 @@ public class PostalDeliveryWorker {
     private final EmailCandidateService candidates;
     private final ObjectMapper json;
     private final RestClient postal;
-    private final UUID inbox;
-    private final long owner;
+    private final PostalInboxRoutes routes;
 
     public PostalDeliveryWorker(PostalDeliveryQueue queue, EmailCandidateService candidates, ObjectMapper json,
-                                @Value("${EQUIO_POSTAL_API_KEY}") String key,
-                                @Value("${EQUIO_POSTAL_INBOX_ID}") UUID inbox,
-                                @Value("${EQUIO_POSTAL_OWNER_ID}") long owner) {
+                                @Value("${EQUIO_POSTAL_API_KEY}") String key, PostalInboxRoutes routes) {
         if (key.isBlank()) throw new IllegalArgumentException("Postal API key is required");
         this.queue = queue;
         this.candidates = candidates;
         this.json = json;
-        this.inbox = inbox;
-        this.owner = owner;
+        this.routes = routes;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NEVER).build());
         factory.setReadTimeout(Duration.ofSeconds(8));
@@ -51,6 +47,12 @@ public class PostalDeliveryWorker {
 
     @Scheduled(fixedDelayString = "${app.email.postal.poll-delay-ms:5000}")
     public void processNext() {
+        for (var route : routes.all()) processRoute(route);
+    }
+
+    private void processRoute(PostalInboxRoutes.Route route) {
+        long owner = route.owner();
+        UUID inbox = route.inbox();
         queue.claim(owner, inbox).ifPresent(claim -> {
             try {
                 var result = postal.get().uri("/emails/receiving/{id}", claim.emailId())
@@ -69,8 +71,9 @@ public class PostalDeliveryWorker {
                             if (!message.path("otp_token").isNull() && !message.path("otp_token").isMissingNode()) {
                                 return EmailCandidateService.Result.IGNORED;
                             }
-                            return candidates.process(owner, fingerprint(inbox, claim.emailId()),
-                                    message.path("subject").asString(null), message.path("text").asString(null));
+                            return candidates.processIncoming(owner, fingerprint(inbox, claim.emailId()),
+                                    message.path("subject").asString(null), message.path("text").asString(null),
+                                    message.path("html").asString(null));
                         });
                 queue.finish(owner, inbox, claim, result);
             } catch (RuntimeException ex) {

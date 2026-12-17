@@ -1,6 +1,5 @@
 package com.equio.backend.integration;
 
-import com.equio.backend.emailintake.services.EmailCandidateService;
 import com.equio.backend.emailintake.services.ExpenseDraftService;
 import com.equio.backend.insights.config.RadarProperties;
 import com.equio.backend.insights.domain.RadarTypes;
@@ -69,7 +68,6 @@ class SpendingRadarPostgresTest {
     @Autowired RadarEvaluationCoordinator coordinator;
     @Autowired RadarPreviewService preview;
     @Autowired SpendingRadarRepository repository;
-    @Autowired EmailCandidateService emailCandidates;
     @Autowired ExpenseDraftService expenseDrafts;
     @Autowired JdbcClient jdbc;
     @Autowired TransactionTemplate transaction;
@@ -216,8 +214,8 @@ class SpendingRadarPostgresTest {
 
         // Seed an approved email draft for User A with "Café" 10.00 -> must be EXCLUDED while include-email-approved=false
         String fp = UUID.randomUUID().toString().replace("-", "").repeat(2);
-        String receipt = "Compra aprobada. Importe S/ 10.00. Fecha " + yesterday.minusDays(1) + " 11:00";
-        emailCandidates.process(userA, fp, "Café", receipt);
+        assertTrue(expenseDrafts.recordCandidate(userA, fp, new BigDecimal("10.00"), "PEN", "Café",
+                yesterday.minusDays(1).atTime(11, 0)));
         var pending = expenseDrafts.listPending(userA);
         if (!pending.isEmpty()) {
             var draft = pending.getFirst();
