@@ -50,6 +50,22 @@ class CandidateRetrieverAndPolicyTest {
     }
 
     @Test
+    void matchesPluralAndSingularWordsInLexicalRetrieval() {
+        var r = new CandidateRetriever(List.of("impresion separata", "impresiones separatas", "chifle", "chifles", "lapiz", "lapices"));
+        var rep = representative("g_imp", "note:impresion separata", "impresión separata", 1L, "Educación");
+        var plural = variant("note:impresiones separatas", "v", "impresiones separatas", 1L, "Educación");
+        var result = r.retrieve(plural, List.of(rep), 5, 0, 0);
+        assertEquals(1, result.candidates().size());
+        assertEquals(CandidateRetriever.CandidateSource.LEXICAL, result.candidates().getFirst().source());
+        assertTrue(result.candidates().getFirst().lexicalScore() >= 0.70);
+
+        var repChifle = representative("g_ch", "note:chifle", "chifle", 2L, "Comida");
+        var pluralChifle = variant("note:chifles", "v2", "chifles", 2L, "Comida");
+        var chResult = r.retrieve(pluralChifle, List.of(repChifle), 5, 0, 0);
+        assertTrue(chResult.candidates().getFirst().lexicalScore() >= 0.70);
+    }
+
+    @Test
     void enforcesPreVetoesForPackagedGoodsMerchantsCategoriesAndUserExclusions() {
         var packagedCoffee = variant("note:cafe molido 250 g", "v1_" + "1".repeat(64), "Café molido 250 g", 1L, "Supermercado");
         var coffeeToGoRep = representative("g_coffee", "note:cafecito para llevar", "Cafecito para llevar", 1L, "Alimentación");

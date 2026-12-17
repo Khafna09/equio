@@ -112,6 +112,10 @@ public final class SpendingTextNormalizer {
         return folded.length() < 4 || ACCENT_SENSITIVE_WORDS.contains(folded) ? token : folded;
     }
 
+    static boolean isAccentSensitive(String token) {
+        return ACCENT_SENSITIVE_WORDS.contains(foldDiacritics(token));
+    }
+
     public record NormalizedNote(
             String raw,
             String exactKey,

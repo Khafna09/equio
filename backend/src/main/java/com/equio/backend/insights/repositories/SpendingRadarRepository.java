@@ -467,6 +467,9 @@ public class SpendingRadarRepository {
                     accepted_for_merge, shadow_only, expires_at, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (user_id, decision_fingerprint) DO UPDATE SET
+                    normalizer_version = EXCLUDED.normalizer_version,
+                    model_name = EXCLUDED.model_name,
+                    prompt_version = EXCLUDED.prompt_version,
                     decision = EXCLUDED.decision,
                     chosen_probability = EXCLUDED.chosen_probability,
                     runner_up_probability = EXCLUDED.runner_up_probability,

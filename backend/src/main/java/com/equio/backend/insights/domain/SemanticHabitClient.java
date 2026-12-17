@@ -8,8 +8,8 @@ import java.util.Map;
  * Domain code depends only on this interface, never on HTTP or provider SDKs.
  */
 public interface SemanticHabitClient {
-    String PROMPT_VERSION = "v6";
-    String REVIEW_VERSION = "v6-review";
+    String PROMPT_VERSION = "v7";
+    String REVIEW_VERSION = "v7-review";
 
     SemanticBatchResponse evaluate(SemanticBatchRequest request);
 

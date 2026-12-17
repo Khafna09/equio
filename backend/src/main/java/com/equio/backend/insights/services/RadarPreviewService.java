@@ -116,9 +116,12 @@ public class RadarPreviewService {
                             g.meetsHabitRule() && g.identityConfident(), ranks.containsKey(g.patternId()), ranks.get(g.patternId()),
                             state != null && state.muted(), state != null && state.necessary());
                     }).toList();
+            Integer reportedTotal = resolution.input() != null && resolution.output() != null
+                    ? Math.addExact(resolution.input(), resolution.output())
+                    : null;
             return new Result(window.block0Start(), end, input.currency(), input.rows().size(),
                     selection.discardReason(), groups, comparisons, resolution.tokensEstimated(), resolution.input(),
-                    resolution.output(), resolution.tokensBilled(), resolution.batches(), resolution.first(), resolution.second());
+                    resolution.output(), reportedTotal, resolution.batches(), resolution.first(), resolution.second());
         } finally {
             slot.release();
         }

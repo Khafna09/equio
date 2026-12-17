@@ -137,6 +137,119 @@ class JevHabitClientTest {
         assertEquals("CLIENT_ERROR_401", unauthorized.failureReason());
     }
 
+    @Test
+    void putsSharedRulesOnceInStateInsteadOfRepeatingPerQuestion() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        JevHabitClient client = new JevHabitClient(ENDPOINT, "test-secret-key", builder.build(), 0L);
+
+        server.expect(once(), requestTo(ENDPOINT))
+                .andExpect(request -> {
+                    String body = request.getBody().toString();
+                    assertTrue(body.contains("\"rules\""));
+                    String uniqueRulePhrase = "Distinguish supplies from servings, rides from top-ups.";
+                    int first = body.indexOf(uniqueRulePhrase);
+                    assertTrue(first >= 0, "Expected full instructions inside state.rules");
+                    assertEquals(-1, body.indexOf(uniqueRulePhrase, first + 1),
+                            "Full instructions must not be repeated per question");
+                })
+                .andRespond(withSuccess("""
+                        {
+                          "answers": {
+                            "q1": {
+                              "type": "choice",
+                              "choice": "same_habit",
+                              "confidence": 0.92,
+                              "probabilities": { "same_habit": 0.94, "related_but_distinct": 0.03, "different": 0.02, "insufficient_evidence": 0.01 }
+                            },
+                            "q2": {
+                              "type": "choice",
+                              "choice": "different",
+                              "confidence": 0.95,
+                              "probabilities": { "same_habit": 0.01, "related_but_distinct": 0.02, "different": 0.96, "insufficient_evidence": 0.01 }
+                            }
+                          },
+                          "usage": { "input_tokens": 540, "output_tokens": 50 }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        var batch = new SemanticHabitClient.SemanticBatchRequest(
+                "jev-latest",
+                SemanticHabitClient.PROMPT_VERSION,
+                List.of(
+                        new SemanticHabitClient.PairQuestion("q1", "cand_1", "Latte", "Comida", "grp_1", "Café", List.of(), "Comida"),
+                        new SemanticHabitClient.PairQuestion("q2", "cand_2", "Helado", "Comida", "grp_2", "Café", List.of(), "Comida")
+                )
+        );
+        var resp = client.evaluate(batch);
+        server.verify();
+        assertTrue(resp.available());
+        assertEquals(2, resp.verdicts().size());
+    }
+
+    @Test
+    void aggregatesSplitPositiveProbabilityMassInReviewPass() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        JevHabitClient client = new JevHabitClient(ENDPOINT, "test-secret-key", builder.build(), 0L);
+
+        server.expect(once(), requestTo(ENDPOINT))
+                .andRespond(withSuccess("""
+                        {
+                          "answers": {
+                            "q1": {
+                              "type": "choice",
+                              "choice": "equivalent_wording",
+                              "confidence": 0.89,
+                              "probabilities": {
+                                "equivalent_wording": 0.54,
+                                "interchangeable_variants": 0.44,
+                                "conflict": 0.01,
+                                "insufficient_evidence": 0.01
+                              }
+                            },
+                            "q2": {
+                              "type": "choice",
+                              "choice": "conflict",
+                              "confidence": 0.90,
+                              "probabilities": {
+                                "equivalent_wording": 0.20,
+                                "interchangeable_variants": 0.15,
+                                "conflict": 0.60,
+                                "insufficient_evidence": 0.05
+                              }
+                            }
+                          },
+                          "usage": { "input_tokens": 600, "output_tokens": 60 }
+                        }
+                        """, MediaType.APPLICATION_JSON));
+
+        var reviewBatch = new SemanticHabitClient.SemanticBatchRequest(
+                "jev-latest",
+                SemanticHabitClient.REVIEW_VERSION,
+                List.of(
+                        new SemanticHabitClient.PairQuestion("q1", "cand_1", "chifles salados", "Comida", "grp_1", "chifles", List.of(), "Comida"),
+                        new SemanticHabitClient.PairQuestion("q2", "cand_2", "sánguche pavo", "Comida", "grp_2", "sánguche pollo", List.of(), "Comida")
+                )
+        );
+        var resp = client.evaluate(reviewBatch);
+        server.verify();
+        var q1 = resp.verdicts().get("q1");
+        assertTrue(q1.valid());
+        assertEquals(RadarTypes.SemanticLabel.SAME_HABIT, q1.label());
+        assertEquals("equivalent_wording", q1.evidence());
+        assertEquals(0.98, q1.chosenProbability(), 0.0001);
+        assertEquals(0.01, q1.runnerUpProbability(), 0.0001);
+        assertEquals(0.97, q1.margin(), 0.0001);
+
+        var q2 = resp.verdicts().get("q2");
+        assertTrue(q2.valid());
+        assertEquals(RadarTypes.SemanticLabel.RELATED_BUT_DISTINCT, q2.label());
+        assertEquals(0.60, q2.chosenProbability(), 0.0001);
+        assertEquals(0.35, q2.runnerUpProbability(), 0.0001);
+        assertEquals(0.25, q2.margin(), 0.0001);
+    }
+
     private SemanticHabitClient.SemanticBatchRequest sampleRequest() {
         return new SemanticHabitClient.SemanticBatchRequest(
                 "jev-latest",

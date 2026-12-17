@@ -19,6 +19,10 @@ public final class CandidateRetriever {
     private static final double MIN_LEXICAL_SCORE = 0.22;
     private static final Pattern WORD = Pattern.compile("\\p{L}{3,}");
     private static final Pattern DIMINUTIVE = Pattern.compile("(?:cit|it)(?:a|o)s?$");
+    private static final Set<String> INVARIANT_S = Set.of(
+            "lunes", "martes", "miercoles", "jueves", "viernes", "gratis", "menos", "antes", "despues",
+            "ademas", "lejos", "pais", "plus", "seis", "tres", "gas", "mes", "bus"
+    );
     private final Map<String, Features> features = new HashMap<>();
     private final Map<String, Integer> frequency = new HashMap<>();
 
@@ -42,8 +46,20 @@ public final class CandidateRetriever {
             var matcher = WORD.matcher(text);
             while (matcher.find()) {
                 String word = matcher.group();
-                String stem = DIMINUTIVE.matcher(word).replaceFirst("");
-                if (stem.length() < 3) stem = word;
+                String stem = word;
+                // In Spanish/English, plural inflection sits outside diminutives (root + diminutive + plural).
+                if (stem.length() >= 4 && !INVARIANT_S.contains(stem)) {
+                    if (stem.length() >= 5 && stem.endsWith("ces")) {
+                        stem = stem.substring(0, stem.length() - 3) + "z";
+                    } else if (stem.length() >= 5 && stem.endsWith("es")
+                            && "dnrljyzs".indexOf(stem.charAt(stem.length() - 3)) >= 0) {
+                        stem = stem.substring(0, stem.length() - 2);
+                    } else if (stem.endsWith("s") && !stem.endsWith("ss")) {
+                        stem = stem.substring(0, stem.length() - 1);
+                    }
+                }
+                String withoutDim = DIMINUTIVE.matcher(stem).replaceFirst("");
+                if (withoutDim.length() >= 3) stem = withoutDim;
                 // Track terminal vowels consistently across inflected forms.
                 if (stem.length() >= 5 && "aeo".indexOf(stem.charAt(stem.length() - 1)) >= 0) {
                     stem = stem.substring(0, stem.length() - 1);

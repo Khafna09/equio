@@ -188,7 +188,7 @@ public class RadarSemanticOrchestrator {
                 boolean lexical = sc.source() == CandidateRetriever.CandidateSource.LEXICAL;
                 double priority = lexical ? local.lexicalPriority(anchor, sc.lexicalScore())
                         : local.explorationPriority(anchor);
-                var pair = preparePair(userId, bucket.patternId(), variant, rep, priority,
+                var pair = preparePair(userId, bucket.patternId(), variant, rep, priority, lexical,
                         !lexical && local.supportsReview(anchor) && local.canFormHabit(anchor),
                         lexical || local.supportsReview(anchor));
                 if (pair == null) continue;
@@ -198,8 +198,13 @@ public class RadarSemanticOrchestrator {
                     var prior = new SemanticHabitClient.PairVerdict(pair.fingerprint(),
                             cached.decision(), cached.chosenProbability(), cached.runnerUpProbability(),
                             cached.confidence(), true);
-                    pair.record(evaluations, prior);
-                    if (policy.passesThresholds(prior) && !SemanticHabitClient.REVIEW_VERSION.equals(cached.promptVersion())) {
+                    boolean isReview = SemanticHabitClient.REVIEW_VERSION.equals(cached.promptVersion());
+                    boolean reviewRejected = isReview && !cached.acceptedForMerge();
+                    // Never replay a failed confirmation (e.g. 0.91 SAME_HABIT < 0.92) as a direct merge at 0.90.
+                    if (!reviewRejected || cached.decision() != RadarTypes.SemanticLabel.SAME_HABIT) {
+                        pair.record(evaluations, prior);
+                    }
+                    if (!isReview && policy.passesThresholds(prior)) {
                         direct.put(pair, prior);
                     }
                 } else {
@@ -223,6 +228,7 @@ public class RadarSemanticOrchestrator {
         // Covered pairs can still compete in the ordinary queue.
         pending.replaceAll(pair -> pair.contextual() && lexicalCoverage.contains(pair.patternId())
                 && lexicalCoverage.contains(pair.rep().groupId()) ? pair.withoutExplorationSlot() : pair);
+        diversifyExplorationByAnchor(pending);
         pending.sort(Comparator.comparingDouble(PendingPair::priority).reversed());
         var reviewed = new ArrayList<ReviewedPair>();
         var plan = new GroupPlan(noteBuckets, categoryBuckets, variants, policy, exclusionsByPattern);
@@ -293,8 +299,8 @@ public class RadarSemanticOrchestrator {
     }
 
     private PendingPair preparePair(long userId, String patternId, CandidateRetriever.VariantProfile variant,
-                                    CandidateRetriever.GroupRepresentative rep, double priority, boolean contextual,
-                                    boolean reviewSupported) {
+                                    CandidateRetriever.GroupRepresentative rep, double priority, boolean lexical,
+                                    boolean contextual, boolean reviewSupported) {
         var candidate = sanitizer.sanitizeVariant(variant.normalized().displaySample());
         var reference = sanitizer.sanitizeVariant(rep.normalized().displaySample());
         if (candidate.isEmpty() || reference.isEmpty()) {
@@ -310,8 +316,34 @@ public class RadarSemanticOrchestrator {
         String fingerprint = identityService.semanticDecisionFingerprint(userId, SpendingTextNormalizer.NORMALIZER_VERSION,
                 properties.getJevModel(), SemanticHabitClient.PROMPT_VERSION, properties.isJevShadowOnly(),
                 variant.canonicalKey(), rep.canonicalKey(), context);
-        return new PendingPair(patternId, priority, contextual, fingerprint, rep, candidate.get(), category,
+        return new PendingPair(patternId, priority, lexical, contextual, fingerprint, rep, candidate.get(), category,
                 reference.get(), referenceCategory, reviewSupported);
+    }
+
+    // Prevent a single frequent anchor from monopolizing non-lexical exploration pairs.
+    private static final int MAX_EXPLORATION_PER_ANCHOR = 3;
+
+    private static void diversifyExplorationByAnchor(List<PendingPair> pending) {
+        var byAnchor = new HashMap<String, List<Integer>>();
+        for (int i = 0; i < pending.size(); i++) {
+            var pair = pending.get(i);
+            if (!pair.lexical()) {
+                byAnchor.computeIfAbsent(pair.rep().groupId(), ignored -> new ArrayList<>()).add(i);
+            }
+        }
+        for (var indices : byAnchor.values()) {
+            indices.sort(Comparator.comparingDouble((Integer i) -> pending.get(i).priority()).reversed()
+                    .thenComparing(i -> pending.get(i).patternId()));
+            for (int rank = 0; rank < indices.size(); rank++) {
+                int idx = indices.get(rank);
+                var pair = pending.get(idx);
+                if (rank >= MAX_EXPLORATION_PER_ANCHOR) {
+                    pending.set(idx, pair.withoutExplorationSlot().withPriority(pair.priority() - 1.0 - 0.15 * rank));
+                } else if (rank > 0) {
+                    pending.set(idx, pair.withPriority(pair.priority() - 0.25 * rank));
+                }
+            }
+        }
     }
 
     // A~B and B~C justify asking about A/C, never accepting that merge automatically.
@@ -489,14 +521,12 @@ public class RadarSemanticOrchestrator {
                             : SemanticHabitClient.PROMPT_VERSION, questions));
             if (review) second = second.add(estimate, count, response);
             else first = first.add(estimate, count, response);
-            Integer billed = response.billedInputTokens();
-            if (response.billedOutputTokens() != null) {
-                billed = Math.addExact(billed == null ? 0 : billed, response.billedOutputTokens());
-            }
-            metrics.recordSemanticCall(Duration.between(started, Instant.now()), estimate, billed);
-            if (billed != null) {
-                spent += Math.max(0, billed - estimate);
-                quotaReserver.recordBilled(month, billed, estimate);
+            // Jev bills input tokens only (output tokens are free); charge billable input to quota & run cap.
+            Integer billedInput = response.billedInputTokens();
+            metrics.recordSemanticCall(Duration.between(started, Instant.now()), estimate, billedInput);
+            if (billedInput != null) {
+                spent += Math.max(0, billedInput - estimate);
+                quotaReserver.recordBilled(month, billedInput, estimate);
             }
             if (!response.available()) {
                 for (var pair : batch) {
@@ -541,14 +571,18 @@ public class RadarSemanticOrchestrator {
                         reviewed.add(new ReviewedPair(pair, verdict, accepted, null));
                     }
                 }
-                // Never replay a failed confirmation as a direct acceptance at the lower threshold.
-                if (verdict.valid() && (!review || accepted)) {
+                // Persist valid review outcomes (including rejections with acceptedForMerge=false) so
+                // rejected pairs are not paid for every cycle; never feed a rejected SAME_HABIT into evaluations.
+                if (verdict.valid()) {
+                    decisions.removeIf(d -> d.fingerprint().equals(pair.fingerprint()));
                     decisions.add(new PendingDecisionRecord(pair.fingerprint(), SpendingTextNormalizer.NORMALIZER_VERSION,
                             properties.getJevModel(), review ? SemanticHabitClient.REVIEW_VERSION
                                     : SemanticHabitClient.PROMPT_VERSION, verdict.label(),
                             verdict.chosenProbability(), verdict.runnerUpProbability(), verdict.confidence(), accepted,
                             properties.isJevShadowOnly(), now.plusSeconds(DECISION_CACHE_TTL_DAYS * 86_400L)));
-                    pair.record(evaluations, verdict);
+                    if (!review || accepted || verdict.label() != RadarTypes.SemanticLabel.SAME_HABIT) {
+                        pair.record(evaluations, verdict);
+                    }
                 }
             }
         }
@@ -586,7 +620,7 @@ public class RadarSemanticOrchestrator {
         int batches = first.batches() + second.batches();
         Integer input = batches == 0 ? null : sumKnown(first.input(), second.input());
         Integer output = batches == 0 ? null : sumKnown(first.output(), second.output());
-        return new BatchUsage(decisions, first.estimated() + second.estimated(), sumKnown(input, output),
+        return new BatchUsage(decisions, first.estimated() + second.estimated(), input,
                 input, output, batches, first, second);
     }
 
@@ -692,9 +726,9 @@ public class RadarSemanticOrchestrator {
             double ratio = Math.min(price, anchor.price) / Math.max(price, anchor.price);
             double time = Math.max(0, hourX * anchor.hourX + hourY * anchor.hourY);
             double categorySignal = category == null || anchor.category == null ? 0
-                    : category.equals(anchor.category) ? 0.08 : -0.16;
-            return 0.30 * ratio + 0.22 * time + categorySignal
-                    + 0.33 * Math.min(1, anchor.count / 15.0) + 0.06 * Math.min(1, count / 3.0);
+                    : category.equals(anchor.category) ? 0.14 : -0.18;
+            return 0.36 * ratio + 0.26 * time + categorySignal
+                    + 0.15 * Math.min(1, anchor.count / 15.0) + 0.06 * Math.min(1, count / 3.0);
         }
 
     }
@@ -753,7 +787,7 @@ public class RadarSemanticOrchestrator {
     }
 
     private record PendingPair(
-            String patternId, double priority, boolean contextual,
+            String patternId, double priority, boolean lexical, boolean contextual,
             String fingerprint,
             CandidateRetriever.GroupRepresentative rep,
             String candidateText,
@@ -766,12 +800,12 @@ public class RadarSemanticOrchestrator {
         }
 
         PendingPair withoutExplorationSlot() {
-            return new PendingPair(patternId, priority, false, fingerprint, rep, candidateText,
+            return new PendingPair(patternId, priority, lexical, false, fingerprint, rep, candidateText,
                     candidateCategory, repText, repCategory, reviewSupported);
         }
 
         PendingPair withPriority(double value) {
-            return new PendingPair(patternId, value, contextual, fingerprint, rep, candidateText,
+            return new PendingPair(patternId, value, lexical, contextual, fingerprint, rep, candidateText,
                     candidateCategory, repText, repCategory, reviewSupported);
         }
 

@@ -97,11 +97,17 @@ class RadarSemanticOrchestratorTest {
                 null
         ));
 
-        var outcome = orchestrator.resolveGroups(1L, sampleCafeAndLatte(), List.of(), true, Map.of(), alwaysAllowQuota(), NOW);
+        var quota = mock(RadarSemanticOrchestrator.QuotaReserver.class);
+        when(quota.tryReserve(anyString(), anyInt())).thenReturn(true);
+        var outcome = orchestrator.resolveGroups(1L, sampleCafeAndLatte(), List.of(), true, Map.of(), quota, NOW);
         assertEquals(2, outcome.groups().size());
         assertEquals(1, outcome.newDecisions().size());
         assertTrue(outcome.newDecisions().getFirst().shadowOnly());
-        assertEquals(315, outcome.tokensBilled());
+        // Only billable input tokens count toward tokensBilled and quota reservation; output is tracked separately.
+        assertEquals(280, outcome.tokensBilled());
+        assertEquals(280, outcome.input());
+        assertEquals(35, outcome.output());
+        verify(quota).recordBilled(eq("2026-12"), eq(280), anyInt());
         assertEquals(1, outcome.batches());
 
         var p = outcome.newDecisions().getFirst();
@@ -192,7 +198,8 @@ class RadarSemanticOrchestratorTest {
                 true, Map.of(), 530, 190, null));
         var result = orchestrator.simulate(1, expenses, List.of(), true, alwaysAllowQuota(), NOW, log);
         assertTrue(result.tokensEstimated() <= 700);
-        assertEquals(720, result.tokensBilled());
+        assertEquals(530, result.tokensBilled());
+        assertEquals(190, result.output());
         assertEquals(2, log.stream().filter(c -> c.verdict().equals("RUN_LIMIT")).count());
         assertEquals(1, log.stream().filter(c -> c.verdict().equals("INVALID")).count());
         assertTrue(log.stream().allMatch(c -> c.candidate() != null && c.reference() != null));
@@ -240,8 +247,9 @@ class RadarSemanticOrchestratorTest {
             var result = orchestrator.simulate(1, rows, List.of(), true, alwaysAllowQuota(), NOW, new java.util.ArrayList<>());
             assertTrue(directBatch.get() > 1);
             assertEquals(agree ? 6 : 5, result.groups().getFirst().members().size());
-            assertNull(result.tokensBilled());
+            assertEquals(500 * batches.get(), result.tokensBilled());
             assertEquals(500 * batches.get(), result.input());
+            assertNull(result.output());
         }
     }
 
@@ -384,6 +392,75 @@ class RadarSemanticOrchestratorTest {
         verifyNoInteractions(client);
         assertEquals(3, outcome.groups().size());
         assertTrue(outcome.newDecisions().isEmpty());
+    }
+
+    @Test
+    void cachesReviewRejectionsWithoutReplayingThemAsDirectMerges() {
+        var end = LocalDate.of(2026, 12, 14);
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        addPurchases(rows, end, "Café", "Comida", 9, "10.00", 1, 3, 6, 9, 12, 15);
+        addPurchases(rows, end, "Té chai", "Comida", 9, "10.00", 2, 7, 11);
+        var context = new RadarSemanticOrchestrator.AlertContext(RadarTypes.RadarWindow.closingOn(end),
+                "PEN", BigDecimal.valueOf(15), "PEN", Map.of());
+
+        when(client.evaluate(any())).thenAnswer(call -> {
+            SemanticHabitClient.SemanticBatchRequest request = call.getArgument(0);
+            boolean review = SemanticHabitClient.REVIEW_VERSION.equals(request.promptVersion());
+            // Pass 1 is borderline (0.85); Pass 2 returns SAME_HABIT 0.91 (above 0.90 direct, below 0.92 review).
+            double prob = review ? 0.91 : 0.85;
+            return new SemanticHabitClient.SemanticBatchResponse(true,
+                    Map.of("q1", new SemanticHabitClient.PairVerdict("q1",
+                            RadarTypes.SemanticLabel.SAME_HABIT, prob, 0.05, 0.90, true, "interchangeable_variants")),
+                    400, 40, null);
+        });
+
+        var first = orchestrator.resolveGroups(1L, rows, List.of(), true, Map.of(), alwaysAllowQuota(), NOW, context);
+        assertEquals(2, first.groups().size());
+        assertEquals(1, first.newDecisions().size());
+        var rejected = first.newDecisions().getFirst();
+        assertEquals(SemanticHabitClient.REVIEW_VERSION, rejected.promptVersion());
+        assertFalse(rejected.acceptedForMerge());
+        verify(client, times(2)).evaluate(any());
+
+        // Second run with cached rejection must NOT call Jev again and must NOT merge at the lower 0.90 threshold.
+        var cache = Map.of(rejected.fingerprint(), new SpendingRadarRepository.CachedSemanticDecision(
+                rejected.fingerprint(), rejected.normalizerVersion(), rejected.modelName(), rejected.promptVersion(),
+                rejected.decision(), rejected.chosenProbability(), rejected.runnerUpProbability(), rejected.confidence(),
+                false, false, NOW.plusSeconds(3600)));
+        var second = orchestrator.resolveGroups(1L, rows, List.of(), true, cache, alwaysAllowQuota(), NOW, context);
+        assertEquals(2, second.groups().size());
+        assertEquals(0, second.batches());
+        verify(client, times(2)).evaluate(any());
+    }
+
+    @Test
+    void capsNonLexicalExplorationPerAnchorToPreventMonopoly() {
+        var end = LocalDate.of(2026, 12, 14);
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        // One huge anchor ("cafe") and 9 unrelated low-lexical notes in the same category/price/hour.
+        addPurchases(rows, end, "cafe", "Comida", 9, "6.00", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12);
+        var others = List.of("mazamorra", "tequeño", "humita", "yuquita", "alfajor", "turrón", "quinua", "kiwicha", "maca");
+        for (int i = 0; i < others.size(); i++) {
+            addPurchases(rows, end, others.get(i), "Comida", 9, "6.00", 1 + i, 5 + i, 10 + i, 15 + i);
+        }
+        var context = new RadarSemanticOrchestrator.AlertContext(RadarTypes.RadarWindow.closingOn(end),
+                "PEN", BigDecimal.valueOf(15), "PEN", Map.of());
+        when(client.evaluate(any())).thenAnswer(call -> {
+            SemanticHabitClient.SemanticBatchRequest request = call.getArgument(0);
+            var answers = new java.util.HashMap<String, SemanticHabitClient.PairVerdict>();
+            for (var q : request.questions()) {
+                answers.put(q.questionId(), new SemanticHabitClient.PairVerdict(q.questionId(),
+                        RadarTypes.SemanticLabel.DIFFERENT, 0.96, 0.02, 0.95, true));
+            }
+            return new SemanticHabitClient.SemanticBatchResponse(true, answers, 500, 40, null);
+        });
+        var log = new ArrayList<RadarSemanticOrchestrator.Comparison>();
+        orchestrator.simulate(1L, rows, List.of(), true, alwaysAllowQuota(), NOW, log, context);
+        long evaluatedAgainstCafe = log.stream()
+                .filter(c -> "cafe".equalsIgnoreCase(c.reference())
+                        && !"LOW_PRIORITY".equals(c.verdict()) && !"RUN_LIMIT".equals(c.verdict()))
+                .count();
+        assertTrue(evaluatedAgainstCafe <= 3, "Expected <= 3 exploration pairs against cafe, got " + evaluatedAgainstCafe);
     }
 
     private List<RadarTypes.EligibleExpense> sampleCafeAndLatte() {

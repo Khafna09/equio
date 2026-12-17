@@ -73,6 +73,59 @@ class RadarWordingResolverTest {
         }
     }
 
+    @Test
+    void mergesSafeExactPluralsAndBlocksExceptionsAndShortHomographs() {
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        add(rows, "impresión separata", "2.00", 1L, 1, 10, 20);
+        add(rows, "impresiones separatas", "2.50", 1L, 5, 15);
+        add(rows, "chifle", "4.00", 2L, 2, 12);
+        add(rows, "chifles", "4.00", 2L, 4, 14, 24);
+        var result = RadarWordingResolver.resolve(baseline(rows), Map.of(), Map.of());
+        assertEquals(2, result.groups().size());
+        assertEquals(Set.of("note:impresion separata", "note:chifles"), result.joinedRoots());
+
+        for (var notes : List.of(
+                List.of("dato", "datos"),
+                List.of("sol", "soles"),
+                List.of("gas", "gases"),
+                List.of("mes", "meses"),
+                List.of("papa", "papas"),
+                List.of("papa", "papá"),
+                List.of("pan", "panes"),
+                List.of("impresión separata", "separata"))) {
+            var blocked = new ArrayList<RadarTypes.EligibleExpense>();
+            for (var note : notes) add(blocked, note, "5.00", 1L, 1, 10);
+            assertEquals(notes.size(), RadarWordingResolver.resolve(baseline(blocked), Map.of(), Map.of()).groups().size(),
+                    notes::toString);
+        }
+    }
+
+    @Test
+    void mergesExactFarePrefixOnlyWithinSameExplicitCategory() {
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        add(rows, "mototaxi", "3.00", 3L, 1, 5, 10, 15);
+        add(rows, "pasaje mototaxi", "3.00", 3L, 2, 7, 12);
+        add(rows, "combi", "2.50", 3L, 3, 8, 13);
+        add(rows, "pasaje de combi", "2.50", 3L, 4, 9);
+        add(rows, "pasaje", "2.50", 3L, 6, 11);
+        add(rows, "recarga bus", "5.00", 3L, 1, 10);
+        add(rows, "bus", "2.50", 3L, 2, 11);
+        var result = RadarWordingResolver.resolve(baseline(rows), Map.of(), Map.of());
+        assertEquals(Set.of("note:mototaxi", "note:combi"), result.joinedRoots());
+        assertEquals(5, result.groups().size());
+
+        // Missing or mismatched category, generic merchant, or ambiguous prefixes must stay separate.
+        var noCat = new ArrayList<RadarTypes.EligibleExpense>();
+        add(noCat, "mototaxi", "3.00", 3L, 1, 10);
+        add(noCat, "pasaje mototaxi", "3.00", null, 2, 11);
+        assertTrue(RadarWordingResolver.resolve(baseline(noCat), Map.of(), Map.of()).joinedRoots().isEmpty());
+
+        var genericMetro = new ArrayList<RadarTypes.EligibleExpense>();
+        add(genericMetro, "metro", "12.00", 3L, 1, 10);
+        add(genericMetro, "pasaje metro", "3.20", 3L, 2, 11);
+        assertTrue(RadarWordingResolver.resolve(baseline(genericMetro), Map.of(), Map.of()).joinedRoots().isEmpty());
+    }
+
     private static List<SpendingPatternAnalyzer.GroupBucket> baseline(List<RadarTypes.EligibleExpense> rows) {
         return SpendingPatternAnalyzer.buildBaselineBuckets(rows, new SpendingTextNormalizer(), key -> key);
     }

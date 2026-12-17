@@ -53,11 +53,11 @@ public final class RadarEvidenceSanitizer {
     }
 
     /**
-     * Both passes repeat instructions and criteria per question. The initial calibration
-     * averaged ~2942 input tokens per eight pairs; verify against reported usage after prompt changes.
+     * Shared instructions and full criteria live once in state.rules per batch; each question carries
+     * compact choice labels and a short reference. Verify against reported input tokens after prompt changes.
      */
     public int estimateTokens(int pairCount, int totalChars) {
-        int framing = 220 + (pairCount * 390);
+        int framing = 450 + (pairCount * 170);
         int content = (int) Math.ceil(totalChars / 2.0);
         return framing + content;
     }
