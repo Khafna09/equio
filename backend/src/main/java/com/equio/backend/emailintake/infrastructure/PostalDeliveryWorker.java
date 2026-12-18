@@ -10,8 +10,13 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
-import tools.jackson.databind.ObjectMapper;
+import tools.jackson.core.StreamReadConstraints;
+import tools.jackson.core.json.JsonFactory;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -26,18 +31,24 @@ import java.util.UUID;
 public class PostalDeliveryWorker {
     private static final Logger log = LoggerFactory.getLogger(PostalDeliveryWorker.class);
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
+    // Postal returns full text and HTML; the public API mapper is intentionally much stricter.
+    private static final JsonMapper POSTAL_JSON = JsonMapper.builder(JsonFactory.builder()
+            .streamReadConstraints(StreamReadConstraints.builder()
+                    .maxDocumentLength(MAX_RESPONSE_BYTES)
+                    .maxStringLength(MAX_RESPONSE_BYTES)
+                    .maxNestingDepth(16)
+                    .build())
+            .build()).build();
     private final PostalDeliveryQueue queue;
     private final EmailCandidateService candidates;
-    private final ObjectMapper json;
     private final RestClient postal;
     private final PostalInboxRoutes routes;
 
-    public PostalDeliveryWorker(PostalDeliveryQueue queue, EmailCandidateService candidates, ObjectMapper json,
+    public PostalDeliveryWorker(PostalDeliveryQueue queue, EmailCandidateService candidates,
                                 @Value("${EQUIO_POSTAL_API_KEY}") String key, PostalInboxRoutes routes) {
         if (key.isBlank()) throw new IllegalArgumentException("Postal API key is required");
         this.queue = queue;
         this.candidates = candidates;
-        this.json = json;
         this.routes = routes;
         var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(3)).followRedirects(HttpClient.Redirect.NEVER).build());
@@ -62,11 +73,7 @@ public class PostalDeliveryWorker {
                             if (!response.getStatusCode().is2xxSuccessful()) {
                                 throw new PostalHttpFailure(response.getStatusCode().value());
                             }
-                            byte[] body = response.getBody().readNBytes(MAX_RESPONSE_BYTES + 1);
-                            if (body.length > MAX_RESPONSE_BYTES) return null;
-                            var payload = json.readTree(body);
-                            if (payload == null || !payload.isObject()) throw new IllegalStateException("Invalid Postal response");
-                            return payload;
+                            return readPostalResponse(response.getBody());
                         });
                 stage = "classify-and-save";
                 EmailCandidateService.Result result;
@@ -88,6 +95,14 @@ public class PostalDeliveryWorker {
                         stage, claim.attempt(), diagnostic(ex));
             }
         });
+    }
+
+    static JsonNode readPostalResponse(InputStream body) throws IOException {
+        byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
+        if (bytes.length > MAX_RESPONSE_BYTES) return null;
+        var payload = POSTAL_JSON.readTree(bytes);
+        if (payload == null || !payload.isObject()) throw new IllegalStateException("Invalid Postal response");
+        return payload;
     }
 
     static String diagnostic(Throwable failure) {
