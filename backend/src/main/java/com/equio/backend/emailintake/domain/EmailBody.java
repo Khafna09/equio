@@ -15,6 +15,7 @@ public final class EmailBody {
             "(?im)^[ \\t]*-{2,}[ \\t]*(?:forwarded message|mensaje reenviado|original message|mensaje original)[ \\t]*-{2,}[ \\t]*\\r?$");
     private static final Pattern FORWARD_HEADER = Pattern.compile(
             "(?i)^[ \\t]*(?:from|to|sent|date|subject|cc|de|para|enviado|fecha|asunto|cc)\\s*:.*$");
+    private static final Pattern SUBJECT_HEADER = Pattern.compile("(?i)^[ \\t]*(?:subject|asunto)\\s*:.*$");
 
     private EmailBody() {}
 
@@ -50,7 +51,15 @@ public final class EmailBody {
         if (forwarded.find()) return null;
         String[] lines = current.substring(start).stripLeading().split("\\R", -1);
         int headerEnd = 0;
-        while (headerEnd < lines.length && FORWARD_HEADER.matcher(lines[headerEnd]).matches()) headerEnd++;
+        while (headerEnd < lines.length && FORWARD_HEADER.matcher(lines[headerEnd]).matches()) {
+            boolean subject = SUBJECT_HEADER.matcher(lines[headerEnd++]).matches();
+            if (subject && headerEnd + 1 < lines.length && !lines[headerEnd].isBlank()
+                    && !FORWARD_HEADER.matcher(lines[headerEnd]).matches()
+                    && FORWARD_HEADER.matcher(lines[headerEnd + 1]).matches()) {
+                // Gmail may wrap a long subject without indenting its continuation.
+                headerEnd++;
+            }
+        }
         // Without a clearly delimited header block, do not relocate fields across a chain.
         if (headerEnd == 0 || headerEnd >= lines.length || !lines[headerEnd].isBlank()) return null;
         return String.join("\n", java.util.Arrays.copyOfRange(lines, headerEnd + 1, lines.length)).stripLeading();

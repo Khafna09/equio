@@ -23,7 +23,9 @@ public class EmailCandidateService {
     private static final Pattern REFUND = Pattern.compile("\\b(?:devolucion|reembolso|refund|reversion|estorno|anulacion)\\b");
     private static final Pattern PURPOSE = Pattern.compile("\\b(?:transferencia|plin|yape(?:o)?)\\b");
     private static final Pattern FINANCIAL = Pattern.compile("\\b(?:compra|consumo|transaccion|recibo|factura|receipt|purchase|card payment|cargo|debitado|comision)\\b");
-    private static final Pattern CONSUMPTION = Pattern.compile("\\bconsumo (?:con |de )?tarjeta\\b");
+    private static final Pattern CONSUMPTION = Pattern.compile("\\bconsumo (?:(?:con|de) (?:tu |la )?)?tarjeta\\b");
+    private static final Pattern BCP_SECURITY_FOOTER = Pattern.compile(
+            "(?m)^[ \\t]*el bcp nunca te solicitara datos confidenciales por correo\\b");
     private final ExpenseDraftService drafts;
     public EmailCandidateService(ExpenseDraftService drafts) {
         this.drafts = drafts;
@@ -32,9 +34,18 @@ public class EmailCandidateService {
     public Result processIncoming(long userId, String fingerprint, String subject, String plain, String html) {
         requireIdentity(userId, fingerprint);
         String text = EmailBody.text(plain, html);
-        String normalized = java.text.Normalizer.normalize((subject == null ? "" : subject) + "\n"
-                + (text == null ? "" : text), java.text.Normalizer.Form.NFD)
-                .replaceAll("\\p{M}+", "").toLowerCase(java.util.Locale.ROOT);
+        String normalizedSubject = subject == null ? "" : normalize(subject);
+        if (text != null && CONSUMPTION.matcher(normalizedSubject).find() && normalizedSubject.contains("bcp")) {
+            // The bank's standard warning mentions OTPs but is not itself a verification message.
+            var lines = text.split("\\R", -1);
+            for (int i = 0; i < lines.length; i++) {
+                if (BCP_SECURITY_FOOTER.matcher(normalize(lines[i])).find()) {
+                    text = String.join("\n", java.util.Arrays.copyOf(lines, i));
+                    break;
+                }
+            }
+        }
+        String normalized = normalize((subject == null ? "" : subject) + "\n" + (text == null ? "" : text));
         if (SECURITY.matcher(normalized).find()) return Result.IGNORED;
         if (text == null || (subject != null && subject.length() > 512)) return Result.NEEDS_REVIEW;
         if (NOT_EXPENSE.matcher(normalized).find()) return Result.IGNORED;
@@ -65,6 +76,11 @@ public class EmailCandidateService {
                 original == null ? null : original.amount(), original == null ? null : original.currency(),
                 evidence.exchangeRate(), evidence.offset());
         return drafts.recordReview(userId, fingerprint, draft) ? Result.DRAFT_CREATED : Result.DUPLICATE;
+    }
+
+    private static String normalize(String text) {
+        return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toLowerCase(java.util.Locale.ROOT);
     }
 
     private static void requireIdentity(long userId, String fingerprint) {

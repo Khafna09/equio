@@ -89,16 +89,20 @@ class EmailCandidateServiceTest {
 
     @Test
     void manualForwardUsesOperationTimeInsteadOfQuotedHeaderOrUserComment() {
-        var result = capture("Fwd: Compra aprobada", """
+        var result = capture("Fwd: Realizaste un consumo con tu Tarjeta de Debito BCP", """
                 Mi comentario: S/ 55.00
                 ---------- Forwarded message ---------
                 From: Banco de ejemplo <aviso@example.test>
                 Date: 20/11/2025 14:40
-                Subject: Compra aprobada
+                Subject: Compra aprobada con tarjeta - Servicio de notificaciones
+                del banco de ejemplo
                 To: titular@example.test
 
                 Importe: S/ 13.50
                 Fecha de operacion: 20/11/2025 11:40
+
+                El BCP nunca te solicitara datos confidenciales por correo.
+                No compartas tu codigo de validacion OTP.
                 """, null);
         assertEquals(new BigDecimal("13.50"), result.amount());
         assertEquals(LocalDateTime.of(2025, 11, 20, 11, 40), result.occurredAt());
