@@ -74,11 +74,17 @@ public class EmailCandidateService {
             reason = ReviewReason.UNVERIFIED_SOURCE;
         }
         var original = evidence.original();
+        var kind = refund || purpose || reason == ReviewReason.REFUND || reason == ReviewReason.CARD_PAYMENT
+                ? null : BankEmailEvidence.kind(normalized, normalizedSubject);
+        String merchant = purpose ? null : evidence.merchant();
+        if (merchant == null && kind == ExpenseDraft.EvidenceKind.RECEIPT) {
+            merchant = BankEmailEvidence.receiptMerchant(text);
+        }
         var draft = new ExpenseDraft(UUID.randomUUID(), debit == null ? null : debit.amount(),
-                debit == null ? null : debit.currency(), purpose ? null : evidence.merchant(), evidence.time(),
+                debit == null ? null : debit.currency(), merchant, evidence.time(),
                 ExpenseDraft.Status.PENDING, null, evidence.day(), reason, null, 0,
                 original == null ? null : original.amount(), original == null ? null : original.currency(),
-                evidence.exchangeRate(), evidence.offset());
+                evidence.exchangeRate(), evidence.offset(), kind);
         return drafts.recordReview(userId, fingerprint, draft) ? Result.DRAFT_CREATED : Result.DUPLICATE;
     }
 

@@ -74,8 +74,31 @@ public class ExpenseDraftService {
         return drafts.findPending(userId, size, offset);
     }
 
+    public record RelatedDraft(UUID id, String description, LocalDateTime occurredAt) {}
     public record ReviewDetail(ExpenseDraft draft, String profileCurrency,
-                               List<ExpenseDraftRepository.PossibleMatch> matches) {}
+                               List<ExpenseDraftRepository.PossibleMatch> matches, List<RelatedDraft> relatedDrafts) {}
+
+    private List<RelatedDraft> related(long userId, ExpenseDraft draft) {
+        if (draft.status() != Status.PENDING || draft.evidenceKind() == null || draft.amount() == null
+                || draft.currency() == null || draft.operationDate() == null || draft.description() == null) return List.of();
+        return drafts.counterparts(userId, draft).stream().filter(other -> samePurchase(draft, other))
+                .limit(5).map(other -> new RelatedDraft(other.id(), other.description(), other.occurredAt())).toList();
+    }
+
+    // The repository already requires opposite sources, same owner, day, amount and currency.
+    static boolean samePurchase(ExpenseDraft first, ExpenseDraft second) {
+        if (first.occurredAt() != null && second.occurredAt() != null
+                && java.time.Duration.between(first.occurredAt(), second.occurredAt()).abs().toSeconds() > 120) return false;
+        String a = merchantKey(first.description());
+        String b = merchantKey(second.description());
+        return a.length() >= 4 && a.equals(b);
+    }
+
+    private static String merchantKey(String name) {
+        if (name == null) return "";
+        return java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
+                .toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
 
     @Transactional(readOnly = true)
     public ReviewDetail detail(long userId, UUID id, BigDecimal amount, LocalDate day) {
@@ -84,7 +107,8 @@ public class ExpenseDraftService {
         var currency = preferences.findPreferences(userId).currency();
         return new ReviewDetail(draft, currency, amount != null && day != null
                 ? matches(userId, amount, day)
-                : currency.equals(draft.currency()) ? matches(userId, draft.amount(), draft.operationDate()) : List.of());
+                : currency.equals(draft.currency()) ? matches(userId, draft.amount(), draft.operationDate()) : List.of(),
+                related(userId, draft));
     }
 
     @Transactional

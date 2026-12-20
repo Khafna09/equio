@@ -16,6 +16,20 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class EmailCandidateServiceTest {
+    @ParameterizedTest
+    @ValueSource(strings = {"Your receipt from Mercado Azul USD 12.00", "Recibo de Mercado Azul US$ 12,00",
+            "Mercado Azul\nCompraste un libro de Editorial Sol en Mercado Azul."})
+    void recognizesReceiptHeader(String header) {
+        var draft = capture("Receipt", header + "\nTotal: USD 12.00\nOrder date: 2026-01-12", null);
+        assertEquals("Mercado Azul", draft.description());
+        assertEquals(ExpenseDraft.EvidenceKind.RECEIPT, draft.evidenceKind());
+    }
+
+    @Test
+    void conflictingSellersAreNotGuessed() {
+        var draft = capture("Recibo", "Vendedor: Mercado Azul\nVendedor: Otra Tienda\nTotal: PEN 12", null);
+        assertNull(draft.description());
+    }
     private static final String KEY = "a".repeat(64);
     private static final String WARNING = """
 
@@ -125,6 +139,7 @@ class EmailCandidateServiceTest {
                 "Total del consumo *S/ 21.30*\nFecha y hora *20 de noviembre de 2025 - 09:20 AM*\n"
                         + company + "\nNúmero de operación *123456*" + WARNING, null);
         assertEquals("Café Central", result.description());
+        assertEquals(ExpenseDraft.EvidenceKind.BANK, result.evidenceKind());
         assertNull(result.categoryId());
         assertEquals(UNVERIFIED_SOURCE, result.reviewReason());
         assertEquals(new BigDecimal("21.30"), result.amount());

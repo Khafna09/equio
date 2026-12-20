@@ -15,6 +15,35 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class BankEmailEvidence {
+    private static final Pattern RECEIPT = Pattern.compile("\\b(?:recibo|receipt|fecha del pedido|order date)\\b");
+    private static final Pattern BANK = Pattern.compile("\\b(?:consumo con|consumo tarjeta|tarjeta de (?:debito|credito)|card ending|card transaction|debitado de tu cuenta)\\b");
+    private static final Pattern SELLER = Pattern.compile(
+            "(?imu)^\\h*(?:your receipt from|receipt from|(?:seu |tu )?recibo de|seller:|vendedor:)\\h+"
+            + "([\\p{L}][\\p{L}\\p{N} &'’.-]{1,70}?)(?=\\h+(?:(?:US|R)?\\$|S/|EUR\\b|USD\\b|PEN\\b|#|n[º°])|\\h*$)");
+    private static final Pattern STORE = Pattern.compile("(?imu)^\\h*(?:compraste|adquiriste) [^\\r\\n.]{1,90}? en ([\\p{L}][\\p{L}\\p{N} &'-]{1,50})\\.");
+
+    public static ExpenseDraft.EvidenceKind kind(String normalized, String subject) {
+        if (RECEIPT.matcher(normalize(subject)).find()) return ExpenseDraft.EvidenceKind.RECEIPT;
+        if (BANK.matcher(normalized).find()) return ExpenseDraft.EvidenceKind.BANK;
+        return RECEIPT.matcher(normalized).find() ? ExpenseDraft.EvidenceKind.RECEIPT : null;
+    }
+
+    public static String receiptMerchant(String text) {
+        String header = text.substring(0, Math.min(text.length(), 1000));
+        var names = new LinkedHashSet<String>();
+        for (var pattern : new Pattern[]{SELLER, STORE}) {
+            var matcher = pattern.matcher(header);
+            while (matcher.find()) {
+                String name = matcher.group(1).strip();
+                if (matcher.end() == header.length() && header.length() < text.length()) continue;
+                if (PROTECTED_NAME.matcher(name).find() || OTHER_FIELD.matcher(normalize(name)).find()
+                        || normalize(name).matches(".*\\b(?:pedido|pago|payment|order|compra|suscripcion|tu|su|your)\\b.*")) continue;
+                if (pattern == STORE && !header.lines().anyMatch(line -> line.strip().equalsIgnoreCase(name))) continue;
+                names.add(name);
+            }
+        }
+        return unique(names);
+    }
     private static final String CODE = "S/\\.?|US\\$|R\\$|PEN|USD|EUR|MXN|COP|BRL|CLP|ARS|[$€]";
     private static final String NUMBER = "\\d{1,10}(?:[., \\u00a0]\\d{3}){0,3}(?:[.,]\\d{1,2})?";
     private static final Pattern MONEY = Pattern.compile("(?i)(?<![\\w.,+/-])(?:(" + CODE + ")\\s*(" + NUMBER

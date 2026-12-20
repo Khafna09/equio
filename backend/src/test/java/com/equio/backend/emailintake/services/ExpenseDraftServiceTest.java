@@ -24,6 +24,17 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class ExpenseDraftServiceTest {
+    @Test
+    void comparesMerchantAndClockWithoutCombiningSeparatePurchases() {
+        var time = java.time.LocalDateTime.of(2026, 1, 10, 11, 0);
+        var first = new ExpenseDraft(UUID.randomUUID(), amount, "PEN", "Café Uno", time, Status.PENDING, null);
+        var second = new ExpenseDraft(UUID.randomUUID(), amount, "PEN", "CAFE*UNO", time.plusMinutes(1), Status.PENDING, null);
+        var later = new ExpenseDraft(UUID.randomUUID(), amount, "PEN", "Cafe Uno", time.plusMinutes(10), Status.PENDING, null);
+        var different = new ExpenseDraft(UUID.randomUUID(), amount, "PEN", "Cafe Dos", time, Status.PENDING, null);
+        assertTrue(ExpenseDraftService.samePurchase(first, second));
+        assertFalse(ExpenseDraftService.samePurchase(first, later));
+        assertFalse(ExpenseDraftService.samePurchase(first, different));
+    }
     private final ExpenseDraftRepository drafts = mock(ExpenseDraftRepository.class);
     private final FinancialConcurrencyGuard guard = mock(FinancialConcurrencyGuard.class);
     private final RlsContext rls = mock(RlsContext.class);
@@ -58,7 +69,7 @@ class ExpenseDraftServiceTest {
     @Test
     void refundCannotBeApprovedOrLinkedEvenWithConfirmation() {
         var refund = new ExpenseDraft(id, amount, "PEN", "Tienda Uno", date, Status.PENDING, null,
-                date.toLocalDate(), ExpenseDraft.ReviewReason.REFUND, null, 0, null, null, null, null);
+                date.toLocalDate(), ExpenseDraft.ReviewReason.REFUND, null, 0, null, null, null, null, null);
         when(drafts.find(1, id)).thenReturn(Optional.of(refund));
         var conflict = assertThrows(BusinessConflictException.class,
                 () -> service.approve(1, id, amount, "PEN", refund.description(), date, null,

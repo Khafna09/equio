@@ -21,7 +21,8 @@ type Draft = {
   originalCurrency: string | null; exchangeRate: number | null; originalTimeOffset: string | null;
 };
 type Match = { id: number; amount: number; description: string | null; date: string };
-type Detail = { draft: Draft; profileCurrency: string; matches: Match[] };
+type RelatedDraft = { id: string; description: string; occurredAt: string | null };
+type Detail = { draft: Draft; profileCurrency: string; matches: Match[]; relatedDrafts?: RelatedDraft[] };
 
 function DraftEditor({ detail, onClose, onChange }: {
   detail: Detail; onClose: () => void; onChange: (movementId?: number) => Promise<void>;
@@ -91,6 +92,13 @@ function DraftEditor({ detail, onClose, onChange }: {
 
   return <form onSubmit={submit} className="space-y-3 border-y border-neutral-200 py-3 dark:border-neutral-700">
     {draft.reviewReason && <p role="status">{t(ns + draft.reviewReason)}</p>}
+    {!!detail.relatedDrafts?.length && <aside role="status" className="space-y-1 rounded-md border border-amber-400 p-3">
+      <strong>{t(ns + 'relatedTitle')}</strong>
+      <p>{t(ns + 'relatedHint')}</p>
+      <ul>{detail.relatedDrafts.map(other => <li key={other.id} className="break-words">
+        {other.description} · {draft.currency} {draft.amount?.toFixed(2)} · {other.occurredAt?.replace('T', ' ') ?? draft.operationDate}
+      </li>)}</ul>
+    </aside>}
     {draft.originalTimeOffset && <p>{t(ns + 'timeOffset', { offset: draft.originalTimeOffset })}</p>}
     {draft.originalAmount !== null && <p>{t(ns + 'original', { amount: draft.originalAmount, currency: draft.originalCurrency ?? '' })}
       {draft.exchangeRate !== null && <span> · {t(ns + 'rate', { rate: draft.exchangeRate })}</span>}</p>}
