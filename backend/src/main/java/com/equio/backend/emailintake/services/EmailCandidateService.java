@@ -96,7 +96,8 @@ public class EmailCandidateService {
                 debit == null ? null : debit.currency(), merchant, evidence.time(),
                 ExpenseDraft.Status.PENDING, null, evidence.day(), reason, null, 0,
                 original == null ? null : original.amount(), original == null ? null : original.currency(),
-                evidence.exchangeRate(), evidence.offset(), kind);
+                evidence.exchangeRate(), evidence.offset(), kind,
+                kind == ExpenseDraft.EvidenceKind.BANK ? evidence.dollarAmountHint() : null);
         return drafts.recordReview(userId, fingerprint, draft) ? Result.DRAFT_CREATED : Result.DUPLICATE;
     }
 

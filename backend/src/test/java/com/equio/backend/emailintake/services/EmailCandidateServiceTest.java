@@ -62,6 +62,7 @@ class EmailCandidateServiceTest {
         assertEquals(INCOMPLETE, result.reviewReason());
         assertNull(result.amount());
         assertNull(result.currency());
+        assertEquals(new BigDecimal("5.00"), result.dollarAmountHint());
     }
 
     @Test

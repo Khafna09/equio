@@ -9,12 +9,16 @@ public record ExpenseDraft(UUID id, BigDecimal amount, String currency, String d
                            LocalDateTime occurredAt, Status status, Long movementId,
                            LocalDate operationDate, ReviewReason reviewReason, Long categoryId, long version,
                            BigDecimal originalAmount, String originalCurrency, BigDecimal exchangeRate,
-                           String originalTimeOffset, EvidenceKind evidenceKind) {
+                           String originalTimeOffset, EvidenceKind evidenceKind, BigDecimal dollarAmountHint) {
     public enum EvidenceKind { RECEIPT, BANK }
     public ExpenseDraft(UUID id, BigDecimal amount, String currency, String description,
                         LocalDateTime occurredAt, Status status, Long movementId) {
         this(id, amount, currency, description, occurredAt, status, movementId,
-                occurredAt == null ? null : occurredAt.toLocalDate(), null, null, 0, null, null, null, null, null);
+                occurredAt == null ? null : occurredAt.toLocalDate(), null, null, 0, null, null, null, null, null, null);
+    }
+
+    public BigDecimal comparisonAmount() {
+        return amount != null ? amount : dollarAmountHint;
     }
 
     public enum Status { PENDING, APPROVED, DISCARDED }

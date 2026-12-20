@@ -19,10 +19,13 @@ type Draft = {
   description: string | null; operationDate: string | null; categoryId: number | null; version: number;
   status: string; reviewReason: string | null; originalAmount: number | null;
   originalCurrency: string | null; exchangeRate: number | null; originalTimeOffset: string | null;
+  dollarAmountHint?: number | null;
 };
 type Match = { id: number; amount: number; description: string | null; date: string };
 type RelatedDraft = { id: string; description: string; occurredAt: string | null };
-type Detail = { draft: Draft; profileCurrency: string; matches: Match[]; relatedDrafts?: RelatedDraft[] };
+type TentativeDraft = RelatedDraft & { amount: number | null; currency: string | null; dollarAmountHint: number | null };
+type Detail = { draft: Draft; profileCurrency: string; matches: Match[]; relatedDrafts?: RelatedDraft[];
+  tentativeRelatedDraft?: TentativeDraft | null };
 
 function DraftEditor({ detail, onClose, onChange }: {
   detail: Detail; onClose: () => void; onChange: (movementId?: number) => Promise<void>;
@@ -30,6 +33,7 @@ function DraftEditor({ detail, onClose, onChange }: {
   const { t } = useI18n();
   const { categories } = useCategories();
   const { draft, profileCurrency } = detail;
+  const tentative = detail.tentativeRelatedDraft;
   const [description, setDescription] = useState(draft.description ?? '');
   const [amount, setAmount] = useState(draft.amount?.toFixed(2) ?? '');
   const [currency, setCurrency] = useState(draft.currency ?? '');
@@ -99,6 +103,15 @@ function DraftEditor({ detail, onClose, onChange }: {
         {other.description} · {draft.currency} {draft.amount?.toFixed(2)} · {other.occurredAt?.replace('T', ' ') ?? draft.operationDate}
       </li>)}</ul>
     </aside>}
+    {tentative && <aside role="status" className="space-y-1 rounded-md border border-amber-400 p-3">
+      <strong>{t(ns + 'relatedTitle')}</strong>
+      <p>{t(ns + 'tentativeRelatedHint')}</p>
+      <p className="break-words">{tentative.description} · {tentative.dollarAmountHint != null
+        ? t(ns + 'unconfirmedDollar', { amount: tentative.dollarAmountHint.toFixed(2) })
+        : `${tentative.currency ?? ''} ${tentative.amount?.toFixed(2) ?? ''}`}
+        {' · '}{tentative.occurredAt?.replace('T', ' ') ?? draft.operationDate}</p>
+    </aside>}
+    {draft.dollarAmountHint != null && <p>{t(ns + 'unconfirmedDollar', { amount: draft.dollarAmountHint.toFixed(2) })}</p>}
     {draft.originalTimeOffset && <p>{t(ns + 'timeOffset', { offset: draft.originalTimeOffset })}</p>}
     {draft.originalAmount !== null && <p>{t(ns + 'original', { amount: draft.originalAmount, currency: draft.originalCurrency ?? '' })}
       {draft.exchangeRate !== null && <span> · {t(ns + 'rate', { rate: draft.exchangeRate })}</span>}</p>}

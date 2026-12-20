@@ -1,6 +1,8 @@
 package com.equio.backend.emailintake.services;
 
 import com.equio.backend.emailintake.domain.ExpenseDraft;
+import com.equio.backend.emailintake.domain.EmailDuplicateEvidence;
+import com.equio.backend.emailintake.domain.EmailDuplicateEvidence.Kind;
 import com.equio.backend.emailintake.domain.ExpenseDraft.Status;
 import com.equio.backend.emailintake.domain.ExpenseDraft.ReviewReason;
 import com.equio.backend.emailintake.repositories.ExpenseDraftRepository;
@@ -65,7 +67,11 @@ public class ExpenseDraftService {
     public boolean recordReview(long userId, String fingerprint, ExpenseDraft draft) {
         guard.lock(userId);
         rls.setUserId(userId);
-        return drafts.insertIfNew(userId, fingerprint, draft);
+        boolean created = drafts.insertIfNew(userId, fingerprint, draft);
+        if (!created && draft.dollarAmountHint() != null && draft.description() != null && draft.operationDate() != null) {
+            drafts.storeReplayedHint(userId, fingerprint, draft);
+        }
+        return created;
     }
 
     @Transactional(readOnly = true)
@@ -75,29 +81,28 @@ public class ExpenseDraftService {
     }
 
     public record RelatedDraft(UUID id, String description, LocalDateTime occurredAt) {}
+    public record TentativeDraft(UUID id, String description, LocalDateTime occurredAt,
+                                 BigDecimal amount, String currency, BigDecimal dollarAmountHint) {}
     public record ReviewDetail(ExpenseDraft draft, String profileCurrency,
-                               List<ExpenseDraftRepository.PossibleMatch> matches, List<RelatedDraft> relatedDrafts) {}
+                               List<ExpenseDraftRepository.PossibleMatch> matches, List<RelatedDraft> relatedDrafts,
+                               TentativeDraft tentativeRelatedDraft) {}
 
-    private List<RelatedDraft> related(long userId, ExpenseDraft draft) {
-        if (draft.status() != Status.PENDING || draft.evidenceKind() == null || draft.amount() == null
-                || draft.currency() == null || draft.operationDate() == null || draft.description() == null) return List.of();
-        return drafts.counterparts(userId, draft).stream().filter(other -> samePurchase(draft, other))
-                .limit(5).map(other -> new RelatedDraft(other.id(), other.description(), other.occurredAt())).toList();
-    }
+    private TentativeDraft tentative(long userId, ExpenseDraft draft, List<ExpenseDraft> candidates) {
+        if (candidates.size() > ExpenseDraftRepository.COMPARISON_LIMIT) return null;
+        var plausible = candidates.stream().filter(other -> EmailDuplicateEvidence.compare(draft, other) != Kind.NONE)
+                .limit(2).toList();
+        if (plausible.size() != 1) return null;
+        var other = plausible.getFirst();
+        if (EmailDuplicateEvidence.compare(draft, other) != Kind.TENTATIVE) return null;
 
-    // The repository already requires opposite sources, same owner, day, amount and currency.
-    static boolean samePurchase(ExpenseDraft first, ExpenseDraft second) {
-        if (first.occurredAt() != null && second.occurredAt() != null
-                && java.time.Duration.between(first.occurredAt(), second.occurredAt()).abs().toSeconds() > 120) return false;
-        String a = merchantKey(first.description());
-        String b = merchantKey(second.description());
-        return a.length() >= 4 && a.equals(b);
-    }
-
-    private static String merchantKey(String name) {
-        if (name == null) return "";
-        return java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD)
-                .toLowerCase(java.util.Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]", "");
+        // The same receipt must not also be a plausible match for a second bank notification (or vice versa).
+        var reverse = drafts.counterparts(userId, other);
+        if (reverse.size() > ExpenseDraftRepository.COMPARISON_LIMIT) return null;
+        var choices = reverse.stream().filter(row -> EmailDuplicateEvidence.compare(other, row) != Kind.NONE)
+                .limit(2).toList();
+        return choices.size() == 1 && choices.getFirst().id().equals(draft.id())
+                ? new TentativeDraft(other.id(), other.description(), other.occurredAt(),
+                        other.amount(), other.currency(), other.dollarAmountHint()) : null;
     }
 
     @Transactional(readOnly = true)
@@ -105,10 +110,13 @@ public class ExpenseDraftService {
         rls.setUserId(userId);
         var draft = requireDraft(userId, id);
         var currency = preferences.findPreferences(userId).currency();
+        var candidates = EmailDuplicateEvidence.eligible(draft) ? drafts.counterparts(userId, draft) : List.<ExpenseDraft>of();
+        var related = candidates.stream().filter(other -> EmailDuplicateEvidence.compare(draft, other) == Kind.EXACT_FIELDS)
+                .limit(5).map(other -> new RelatedDraft(other.id(), other.description(), other.occurredAt())).toList();
         return new ReviewDetail(draft, currency, amount != null && day != null
                 ? matches(userId, amount, day)
                 : currency.equals(draft.currency()) ? matches(userId, draft.amount(), draft.operationDate()) : List.of(),
-                related(userId, draft));
+                related, tentative(userId, draft, candidates));
     }
 
     @Transactional

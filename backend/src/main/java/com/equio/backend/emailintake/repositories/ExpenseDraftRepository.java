@@ -20,7 +20,9 @@ import java.util.UUID;
 public class ExpenseDraftRepository {
     private static final String COLUMNS = "id, amount, currency, description, occurred_at, status, movement_id, "
             + "COALESCE(operation_date, CAST(occurred_at AS date)) AS operation_date, "
-            + "review_reason, category_id, version, original_amount, original_currency, exchange_rate, original_time_offset, evidence_kind";
+            + "review_reason, category_id, version, original_amount, original_currency, exchange_rate, original_time_offset, "
+            + "evidence_kind, dollar_amount_hint";
+    public static final int COMPARISON_LIMIT = 50;
     private final JdbcClient jdbc;
 
     public ExpenseDraftRepository(JdbcClient jdbc) {
@@ -30,25 +32,40 @@ public class ExpenseDraftRepository {
     public boolean insertIfNew(long userId, String fingerprint, ExpenseDraft draft) {
         return jdbc.sql("""
                 INSERT INTO email_expense_drafts (id, user_id, delivery_fingerprint, amount, currency, description,
-                    occurred_at, operation_date, review_reason, original_amount, original_currency, exchange_rate, original_time_offset, evidence_kind)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    occurred_at, operation_date, review_reason, original_amount, original_currency, exchange_rate,
+                    original_time_offset, evidence_kind, dollar_amount_hint)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT DO NOTHING
                 """)
                 .param(draft.id()).param(userId).param(fingerprint).param(draft.amount()).param(draft.currency())
                 .param(draft.description()).param(draft.occurredAt()).param(draft.operationDate())
                 .param(draft.reviewReason() == null ? null : draft.reviewReason().name())
                 .param(draft.originalAmount()).param(draft.originalCurrency()).param(draft.exchangeRate())
-                .param(draft.originalTimeOffset()).param(draft.evidenceKind() == null ? null : draft.evidenceKind().name()).update() == 1;
+                .param(draft.originalTimeOffset()).param(draft.evidenceKind() == null ? null : draft.evidenceKind().name())
+                .param(draft.dollarAmountHint()).update() == 1;
+    }
+
+    public void storeReplayedHint(long userId, String fingerprint, ExpenseDraft draft) {
+        jdbc.sql("""
+                UPDATE email_expense_drafts SET dollar_amount_hint = ?, version = version + 1
+                WHERE user_id = ? AND delivery_fingerprint = ? AND status = 'PENDING' AND evidence_kind = 'BANK'
+                  AND review_reason = 'INCOMPLETE' AND amount IS NULL AND currency IS NULL AND dollar_amount_hint IS NULL
+                  AND description = ? AND operation_date = ? AND occurred_at IS NOT DISTINCT FROM ?
+                  AND original_time_offset IS NOT DISTINCT FROM ?
+                """).param(draft.dollarAmountHint()).param(userId).param(fingerprint)
+                .param(draft.description()).param(draft.operationDate()).param(draft.occurredAt())
+                .param(draft.originalTimeOffset()).update();
     }
 
     public List<ExpenseDraft> counterparts(long userId, ExpenseDraft draft) {
         return jdbc.sql("SELECT " + COLUMNS + """
                  FROM email_expense_drafts
                  WHERE user_id = ? AND status = 'PENDING' AND evidence_kind IS NOT NULL AND evidence_kind <> ?
-                   AND operation_date = ? AND currency = ? AND amount = ? AND id <> ?
-                 ORDER BY created_at DESC, id
+                   AND operation_date = ? AND COALESCE(amount, dollar_amount_hint) = ? AND id <> ?
+                 ORDER BY created_at DESC, id LIMIT ?
                 """).param(userId).param(draft.evidenceKind().name()).param(draft.operationDate())
-                .param(draft.currency()).param(draft.amount()).param(draft.id()).query(ExpenseDraftRepository::map).list();
+                .param(draft.comparisonAmount()).param(draft.id()).param(COMPARISON_LIMIT + 1)
+                .query(ExpenseDraftRepository::map).list();
     }
 
     public Optional<ExpenseDraft> find(long userId, UUID id) {
@@ -71,9 +88,12 @@ public class ExpenseDraftRepository {
         return jdbc.sql("""
                 UPDATE email_expense_drafts
                 SET amount = ?, currency = ?, description = ?, occurred_at = ?, operation_date = ?,
-                    category_id = ?, version = version + 1
+                    category_id = ?, version = version + 1,
+                    dollar_amount_hint = CASE WHEN CAST(? AS numeric) IS NULL AND CAST(? AS varchar) IS NULL
+                        THEN dollar_amount_hint ELSE NULL END
                 WHERE user_id = ? AND id = ? AND status = 'PENDING' AND version = ?
                 """).param(amount).param(currency).param(description).param(time).param(day).param(categoryId)
+                .param(amount).param(currency)
                 .param(userId).param(id).param(version).update() == 1;
     }
 
@@ -142,6 +162,6 @@ public class ExpenseDraftRepository {
                 row.getObject("operation_date", LocalDate.class), reason == null ? null : ExpenseDraft.ReviewReason.valueOf(reason),
                 row.getObject("category_id", Long.class), row.getLong("version"), row.getBigDecimal("original_amount"),
                 row.getString("original_currency"), row.getBigDecimal("exchange_rate"), row.getString("original_time_offset"),
-                kind == null ? null : ExpenseDraft.EvidenceKind.valueOf(kind));
+                kind == null ? null : ExpenseDraft.EvidenceKind.valueOf(kind), row.getBigDecimal("dollar_amount_hint"));
     }
 }

@@ -52,7 +52,7 @@ public final class BankEmailEvidence {
     private static final Pattern DEBIT = label("total (?:debitado|cobrado(?: al tipo de cambio)?|pagado|pago)"
             + "|cargo efectivo|monto debitado|amount (?:charged|paid)|total paid");
     private static final Pattern OPERATION = label("monto (?:de (?:la )?(?:compra|operacion|transferencia)|original|transferido)"
-            + "|importe(?: original)?|total de (?:la )?compra|transaction amount|transferencia de");
+            + "|importe(?: original)?|total (?:del consumo|de (?:la )?compra)|transaction amount|transferencia de");
     private static final Pattern AUXILIARY = label("saldo(?: disponible| anterior| actual)?|linea disponible|limite|subtotal"
             + "|(?:impuestos?|igv|iva|vat|tax)(?: incluido| included)?(?: de| of)?|descuento|tipo de cambio|comision|balance"
             + "|exchange rate|amount due|total a pagar|proximo (?:pago|cobro|cargo)|next (?:payment|charge)");
@@ -96,7 +96,7 @@ public final class BankEmailEvidence {
 
     public record Money(BigDecimal amount, String currency) {}
     public record Evidence(Money debit, LocalDate day, LocalDateTime time, String merchant, Money original,
-                           BigDecimal exchangeRate, String offset) {}
+                           BigDecimal exchangeRate, String offset, BigDecimal dollarAmountHint) {}
     private record DateValue(LocalDate day, LocalDateTime time, ZoneOffset offset) {}
 
     public Evidence extract(String text) {
@@ -106,10 +106,14 @@ public final class BankEmailEvidence {
         var date = extractDate(SOFT_WRAP.matcher(fields).replaceAll(" "));
         return new Evidence(money.debit(), date == null ? null : date.day(), date == null ? null : date.time(),
                 extractMerchant(text), money.original(), money.rate(),
-                date == null || date.offset() == null ? null : date.offset().getId());
+                date == null || date.offset() == null ? null : date.offset().getId(), money.dollarAmountHint());
     }
 
-    private record Amounts(Money debit, Money original, BigDecimal rate) {}
+    private record Amounts(Money debit, Money original, BigDecimal rate, BigDecimal dollarAmountHint) {
+        private Amounts(Money debit, Money original, BigDecimal rate) {
+            this(debit, original, rate, null);
+        }
+    }
 
     private static Amounts extractAmounts(String text) {
         var primary = new LinkedHashSet<Money>();
@@ -131,6 +135,11 @@ public final class BankEmailEvidence {
         }
         Money debit = valid(unique(debits.isEmpty() ? primary : debits));
         Money original = unique(operationAmounts);
+        Money onlyAmount = unique(primary);
+        if (onlyAmount != null && onlyAmount.currency() == null && validAmount(onlyAmount.amount())
+                && (!debits.isEmpty() || !operationAmounts.isEmpty())) {
+            return new Amounts(null, null, null, onlyAmount.amount());
+        }
         BigDecimal rate = rate(text);
         // An unexplained amount alongside a debit may be a second transaction.
         if (debit == null || debits.isEmpty()) return new Amounts(debit, null, null);
@@ -259,8 +268,11 @@ public final class BankEmailEvidence {
     }
 
     private static Money valid(Money value) {
-        return value != null && value.currency() != null && value.amount() != null && value.amount().signum() > 0
-                && value.amount().precision() <= 12 ? value : null;
+        return value != null && value.currency() != null && validAmount(value.amount()) ? value : null;
+    }
+
+    private static boolean validAmount(BigDecimal value) {
+        return value != null && value.signum() > 0 && value.precision() <= 12;
     }
 
     private static <T> T unique(Set<T> values) {
