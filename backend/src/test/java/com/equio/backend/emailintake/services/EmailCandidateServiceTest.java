@@ -18,7 +18,8 @@ import static org.mockito.Mockito.*;
 class EmailCandidateServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {"Your receipt from Mercado Azul USD 12.00", "Recibo de Mercado Azul US$ 12,00",
-            "Mercado Azul\nCompraste un libro de Editorial Sol en Mercado Azul."})
+            "Mercado Azul\nCompraste un libro de Editorial Sol en Mercado Azul.",
+            "Mercado Azul\nSe renovó tu suscripción a Editorial Sol en Mercado Azul y se realizaron los cargos."})
     void recognizesReceiptHeader(String header) {
         var draft = capture("Receipt", header + "\nTotal: USD 12.00\nOrder date: 2026-01-12", null);
         assertEquals("Mercado Azul", draft.description());

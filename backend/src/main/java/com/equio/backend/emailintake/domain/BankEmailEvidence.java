@@ -20,7 +20,8 @@ public final class BankEmailEvidence {
     private static final Pattern SELLER = Pattern.compile(
             "(?imu)^\\h*(?:your receipt from|receipt from|(?:seu |tu )?recibo de|seller:|vendedor:)\\h+"
             + "([\\p{L}][\\p{L}\\p{N} &'’.-]{1,70}?)(?=\\h+(?:(?:US|R)?\\$|S/|EUR\\b|USD\\b|PEN\\b|#|n[º°])|\\h*$)");
-    private static final Pattern STORE = Pattern.compile("(?imu)^\\h*(?:compraste|adquiriste) [^\\r\\n.]{1,90}? en ([\\p{L}][\\p{L}\\p{N} &'-]{1,50})\\.");
+    private static final Pattern STORE = Pattern.compile("(?imu)^\\h*(?:compraste|adquiriste|se renovó tu suscripción|se renovo tu suscripcion)"
+            + " [^\\r\\n.]{1,90}? en ([\\p{L}][\\p{L}\\p{N} &'-]{1,50}?)(?=\\.| y se |$)");
 
     public static ExpenseDraft.EvidenceKind kind(String normalized, String subject) {
         if (RECEIPT.matcher(normalize(subject)).find()) return ExpenseDraft.EvidenceKind.RECEIPT;
