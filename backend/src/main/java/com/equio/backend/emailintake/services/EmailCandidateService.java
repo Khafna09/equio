@@ -21,13 +21,20 @@ public class EmailCandidateService {
     private static final Pattern SECURITY = Pattern.compile("\\b(?:codigo de (?:seguridad|verificacion|confirmacion|validacion)|clave (?:dinamica|temporal)|otp|one.time (?:password|code)|verification code|forwarding confirmation|confirmacion de reenvio)\\b");
     private static final Pattern NOT_EXPENSE = Pattern.compile(
             "\\b(?:temporary (?:hold|auth)|preautorizacion|retencion temporal|(?:compra|transaccion|operacion) (?:fue )?rechazada"
-            + "|se rechazo (?:tu |la )?compra|pago (?:declinado|rechazado)|retiro|pago pendiente|proximo vencimiento|publicidad|newsletter"
+            + "|se rechazo (?:tu |la )?compra|pago (?:declinado|rechazado)|(?:purchase|transaction|payment) (?:was )?(?:declined|rejected)"
+            + "|retiro|pago pendiente|proximo vencimiento|publicidad|newsletter"
             + "|transferencia (?:entre|a) (?:(?:mis|tus) cuentas|cuentas propias)"
             + "|recepcion de (?:yapeo|plin)|recibiste (?:un )?(?:yapeo|plin)|te yapearon)\\b");
     private static final Pattern REFUND = Pattern.compile("\\b(?:devolucion|reembolso|refund|reversion|estorno|anulacion)\\b");
     private static final Pattern PURPOSE = Pattern.compile("\\b(?:transferencia|plin|yape(?:o)?)\\b");
     private static final Pattern FINANCIAL = Pattern.compile("\\b(?:compra|consumo|transaccion|recibo|factura|receipt|purchase|card payment|cargo|debitado|comision)\\b");
     private static final Pattern CONSUMPTION = Pattern.compile("\\bconsumo (?:(?:con|de) (?:tu |la )?)?tarjeta\\b");
+    private static final Pattern COMPLETED_PURCHASE = Pattern.compile(
+            "\\b(?:realizaste (?:un consumo|una compra)|(?:tu |la )?compra (?:fue )?(?:aprobada|completada)"
+            + "|(?:purchase|payment) (?:was )?(?:approved|completed))\\b");
+    private static final Pattern CONDITIONAL_DECLINE = Pattern.compile(
+            "\\b(?:(?:si (?:tu |su |la )?(?:compra|transaccion|operacion|pago) (?:fue )?(?:rechazad[ao]|declinad[ao]))"
+            + "|(?:if (?:your |the )?(?:purchase|transaction|payment) (?:was )?(?:declined|rejected)))\\b");
     private static final Pattern BCP_SECURITY_FOOTER = Pattern.compile(
             "(?m)^\\h*el bcp nunca te solicitara datos confidenciales por correo\\b");
     private static final Pattern BCP_OTP_WARNING = Pattern.compile(
@@ -52,12 +59,13 @@ public class EmailCandidateService {
         String normalized = normalizedSubject + "\n" + body;
         if (SECURITY.matcher(normalized).find()) return Result.IGNORED;
         if (text == null || (subject != null && subject.length() > 512)) return Result.NEEDS_REVIEW;
-        if (NOT_EXPENSE.matcher(normalized).find()) return Result.IGNORED;
+        String statusBody = withoutConditionalDeclines(body);
+        if (NOT_EXPENSE.matcher(normalizedSubject + "\n" + statusBody).find()) return Result.IGNORED;
         boolean refund = REFUND.matcher(normalized).find();
         boolean purpose = PURPOSE.matcher(normalized).find();
         if (!refund && !purpose && !FINANCIAL.matcher(normalized).find()) return Result.IGNORED;
 
-        var result = triage.decide(subject, body, ignored -> new ModelUnavailable());
+        var result = triage.decide(subject, statusBody, ignored -> new ModelUnavailable());
         if (result.outcome() == Outcome.IGNORE) return Result.IGNORED;
         var evidence = bankEvidence.extract(text);
         var debit = evidence.debit();
@@ -86,6 +94,15 @@ public class EmailCandidateService {
                 original == null ? null : original.amount(), original == null ? null : original.currency(),
                 evidence.exchangeRate(), evidence.offset(), kind);
         return drafts.recordReview(userId, fingerprint, draft) ? Result.DRAFT_CREATED : Result.DUPLICATE;
+    }
+
+    private static String withoutConditionalDeclines(String body) {
+        var completed = COMPLETED_PURCHASE.matcher(body);
+        if (!completed.find()) return body;
+        // A completed purchase can include later help for hypothetical rejections.
+        // Mask only the conditional status phrase, leaving all other signals intact.
+        int end = completed.end();
+        return body.substring(0, end) + CONDITIONAL_DECLINE.matcher(body.substring(end)).replaceAll(" ");
     }
 
     private static String normalize(String text) {

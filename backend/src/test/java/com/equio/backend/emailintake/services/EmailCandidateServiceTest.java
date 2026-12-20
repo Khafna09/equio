@@ -42,6 +42,61 @@ class EmailCandidateServiceTest {
     private final ExpenseDraftService drafts = mock(ExpenseDraftService.class);
     private final EmailCandidateService candidate = new EmailCandidateService(drafts);
 
+    private static final String CONSUMPTION_WITH_HELP = """
+            Realizaste un consumo de *$ 5.00* con tu tarjeta de crédito.
+            Total del consumo *$ 5.00*
+            Fecha y hora *15 de diciembre de 2025 - 11:31 AM*
+            Empresa *Tienda Ejemplo*
+
+            ¿Problemas con tus compras?
+            Si tu compra fue rechazada, cancelada o duplicada, comunícate con el comercio.
+            """;
+
+    @Test
+    void conditionalDeclineAfterCompletedPurchaseDoesNotHideTheDraft() {
+        var result = capture("Consumo con tu tarjeta de crédito", CONSUMPTION_WITH_HELP, null);
+        assertEquals("Tienda Ejemplo", result.description());
+        assertEquals(LocalDateTime.of(2025, 12, 15, 11, 31), result.occurredAt());
+        assertEquals(ExpenseDraft.EvidenceKind.BANK, result.evidenceKind());
+        assertEquals(INCOMPLETE, result.reviewReason());
+        assertNull(result.amount());
+        assertNull(result.currency());
+    }
+
+    @Test
+    void conditionalDeclineHandlingDoesNotDependOnIssuerOrLanguage() {
+        var result = capture("Card transaction", """
+                Purchase was approved.
+                Amount paid: USD 5.00
+                Transaction date: December 15, 2025 11:31 AM
+                Merchant: Example Shop
+                If your purchase was declined, contact the merchant.
+                """, null);
+        assertEquals(new BigDecimal("5.00"), result.amount());
+        assertEquals("USD", result.currency());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Tu compra fue rechazada.", "Payment was declined.",
+            "Código de seguridad: 123456", "OTP: AB12CD", "Confirma tu identidad con el código de validación"})
+    void realDeclinesAndSecuritySignalsStillVetoEvenWithAConditionalFooter(String signal) {
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, "Compra", CONSUMPTION_WITH_HELP + "\n" + signal, null));
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void declinedSubjectCannotBeOverriddenByTheBody() {
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, "Tu compra fue rechazada", CONSUMPTION_WITH_HELP, null));
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void conditionalLanguageAloneIsNotEvidenceOfPurchase() {
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, "Ayuda",
+                "Si tu compra fue rechazada, comunícate con el comercio. Límite S/ 10.00", null));
+        verifyNoInteractions(drafts);
+    }
+
     @Test
     void extractsPeruvianDateAndMerchantWithoutConfusingBalanceOrDeliveryDate() {
         var result = capture("Consumo Tarjeta de Debito", """
