@@ -34,7 +34,10 @@ public class EmailCandidateService {
             + "|(?:purchase|payment) (?:was )?(?:approved|completed))\\b");
     private static final Pattern CONDITIONAL_DECLINE = Pattern.compile(
             "\\b(?:(?:si (?:tu |su |la )?(?:compra|transaccion|operacion|pago) (?:fue )?(?:rechazad[ao]|declinad[ao]))"
-            + "|(?:if (?:your |the )?(?:purchase|transaction|payment) (?:was )?(?:declined|rejected)))\\b");
+            + "|(?:if (?:your |the )?(?:purchase|transaction|payment) (?:was )?(?:declined|rejected)))\\b"
+            + "(?:(?:, | (?:o|or) )(?:cancelad[ao]|duplicad[ao]|cancelled|canceled|duplicated)\\b){0,2}"
+            + "(?:, (?:(?:el )?(?:plazo|tiempo)(?: estimado)? de (?:la )?(?:devolucion|reembolso) (?:sera|es)"
+            + "|(?:the )?(?:estimated )?refund (?:time|period) (?:is|will be))\\b)?");
     private static final Pattern BCP_SECURITY_FOOTER = Pattern.compile(
             "(?m)^\\h*el bcp nunca te solicitara datos confidenciales por correo\\b");
     private static final Pattern BCP_OTP_WARNING = Pattern.compile(
@@ -60,8 +63,9 @@ public class EmailCandidateService {
         if (SECURITY.matcher(normalized).find()) return Result.IGNORED;
         if (text == null || (subject != null && subject.length() > 512)) return Result.NEEDS_REVIEW;
         String statusBody = withoutConditionalDeclines(body);
-        if (NOT_EXPENSE.matcher(normalizedSubject + "\n" + statusBody).find()) return Result.IGNORED;
-        boolean refund = REFUND.matcher(normalized).find();
+        String statusText = normalizedSubject + "\n" + statusBody;
+        if (NOT_EXPENSE.matcher(statusText).find()) return Result.IGNORED;
+        boolean refund = REFUND.matcher(statusText).find();
         boolean purpose = PURPOSE.matcher(normalized).find();
         if (!refund && !purpose && !FINANCIAL.matcher(normalized).find()) return Result.IGNORED;
 
@@ -100,7 +104,7 @@ public class EmailCandidateService {
         var completed = COMPLETED_PURCHASE.matcher(body);
         if (!completed.find()) return body;
         // A completed purchase can include later help for hypothetical rejections.
-        // Mask only the conditional status phrase, leaving all other signals intact.
+        // Mask the conditional status and its refund estimate, not a separate, actual refund.
         int end = completed.end();
         return body.substring(0, end) + CONDITIONAL_DECLINE.matcher(body.substring(end)).replaceAll(" ");
     }

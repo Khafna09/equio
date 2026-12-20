@@ -49,7 +49,8 @@ class EmailCandidateServiceTest {
             Empresa *Tienda Ejemplo*
 
             ¿Problemas con tus compras?
-            Si tu compra fue rechazada, cancelada o duplicada, comunícate con el comercio.
+            Si tu compra fue rechazada, cancelada o duplicada, el tiempo estimado de
+            devolución será de 3 a 7 días.
             """;
 
     @Test
@@ -70,10 +71,18 @@ class EmailCandidateServiceTest {
                 Amount paid: USD 5.00
                 Transaction date: December 15, 2025 11:31 AM
                 Merchant: Example Shop
-                If your purchase was declined, contact the merchant.
+                If your purchase was declined or canceled, the estimated refund period is 3 days.
                 """, null);
         assertEquals(new BigDecimal("5.00"), result.amount());
         assertEquals("USD", result.currency());
+    }
+
+    @Test
+    void actualRefundAfterConditionalHelpRemainsARefund() {
+        var result = capture("Consumo con tu tarjeta de crédito",
+                CONSUMPTION_WITH_HELP + "\nProcesamos el reembolso de esta operación.", null);
+        assertEquals(REFUND, result.reviewReason());
+        assertNull(result.evidenceKind());
     }
 
     @ParameterizedTest
