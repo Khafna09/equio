@@ -12,6 +12,8 @@ test(`completes a date-only draft and reviews a possible duplicate at ${width}px
   const draft = { id, version: 0, amount: 18.5, currency: 'PEN', occurredAt: null, operationDate: '2025-12-17',
     reviewReason: 'INCOMPLETE', description: null, categoryId: null, status: 'PENDING',
     originalAmount: null, originalCurrency: null, exchangeRate: null, originalTimeOffset: null };
+  const refund = { ...draft, id: 'b0500ea4-0f0d-4767-b96e-c33432657fc1', reviewReason: 'REFUND',
+    description: 'Tienda Uno', occurredAt: '2025-12-17T10:30:00' };
   let approval: Record<string, unknown> | undefined;
   await page.route('**/api/v1/**', async route => {
     const req = route.request();
@@ -28,7 +30,8 @@ test(`completes a date-only draft and reviews a possible duplicate at ${width}px
     else if (path === '/auth/refresh') json = { ...account, accessToken: 'synthetic-fixture' };
     else if (path === '/profiles/me') json = account;
     else if (path === '/categories') json = [{ id: 8, name: 'Comida', color: '#164e63' }];
-    else if (path === '/expense-drafts') json = approval ? [] : [draft];
+    else if (path === '/expense-drafts') json = approval ? [refund] : [refund, draft];
+    else if (path === '/expense-drafts/' + refund.id) json = { draft: refund, profileCurrency: 'PEN', matches: [] };
     else if (path === '/expense-drafts/review-count') json = { count: 0 };
     else if (path === '/expense-drafts/provenance') json = [21];
     else if (path === '/expense-drafts/' + id) json = { draft, profileCurrency: 'PEN',
@@ -45,7 +48,14 @@ test(`completes a date-only draft and reviews a possible duplicate at ${width}px
 
   await page.goto('/history');
   await page.getByRole('button', { name: 'Borradores de correo' }).click();
-  await page.getByRole('button', { name: 'Revisar', exact: true }).click();
+  const adjustment = page.getByRole('listitem').filter({ hasText: 'Tienda Uno' });
+  await expect(adjustment).toContainText('Devolución. No se puede registrar como gasto.');
+  await adjustment.getByRole('button', { name: 'Revisar', exact: true }).click();
+  await expect(page.getByLabel('Nombre del movimiento')).toHaveValue('Tienda Uno');
+  await expect(page.getByRole('button', { name: 'Aprobar', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Volver', exact: true }).click();
+  await page.getByRole('listitem').filter({ hasText: 'Movimiento por correo' })
+    .getByRole('button', { name: 'Revisar', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Aprobar', exact: true })).toBeDisabled();
   await page.getByLabel('Nombre del movimiento').fill('Almuerzo editado');
   await page.getByLabel('Hora de operación').fill('14:30');

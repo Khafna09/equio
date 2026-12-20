@@ -34,7 +34,12 @@ public final class BankEmailEvidence {
             Map.entry("aug", 8), Map.entry("sep", 9), Map.entry("set", 9), Map.entry("oct", 10),
             Map.entry("out", 10), Map.entry("nov", 11), Map.entry("dic", 12), Map.entry("dec", 12),
             Map.entry("dez", 12));
-    private static final Pattern MERCHANT = Pattern.compile("(?im)^[ \\t]*(?:comercio|establecimiento|merchant|nombre del comercio)\\s*:[ \\t]*([^\\r\\n]{1,150})$");
+    // A colon, a Gmail bold value, or an adjacent table cell, never arbitrary prose.
+    private static final Pattern MERCHANT = Pattern.compile(
+            "(?im)^\\h*(?:comercio|establecimiento|merchant|nombre del comercio|empresa)"
+            + "(?:\\h*:\\h*+(?:\\R)?|\\h+(?=\\*)| *\\t|\\h*\\R)\\h*+([^\\r\\n]{1,152})$");
+    private static final Pattern OTHER_FIELD = Pattern.compile(
+            "^(?:fecha|hora|importe|monto|total|tarjeta|numero|n[°º]|codigo|operacion|cuenta|saldo|moneda|destinatario|titular|tipo de)\\b");
     private static final Pattern PROTECTED_NAME = Pattern.compile("(?i)https?://|[@\\p{Cc}\\p{Cf}\\p{Cs}]|\\d{4,}|^\\s*(?:plin|yape)\\b");
     private static final Pattern NON_TRANSACTION_DATE = Pattern.compile("\\b(?:fecha (?:del correo|de (?:emision|recepcion|vencimiento))|sent|enviado|received|due date)\\s*:?\\s*$");
     private static final Pattern OPERATION_DATE = Pattern.compile("\\b(?:fecha (?:y hora )?(?:de (?:la )?)?(?:operacion|transaccion|compra|cargo)|transaction date)\\s*:?\\s*$");
@@ -105,7 +110,13 @@ public final class BankEmailEvidence {
         var name = MERCHANT.matcher(text);
         while (name.find()) {
             String value = name.group(1).strip();
-            if (!value.isEmpty() && !PROTECTED_NAME.matcher(value).find()) names.add(value);
+            if (value.startsWith("*") && value.endsWith("*") && value.length() > 1) {
+                value = value.substring(1, value.length() - 1).strip();
+            }
+            if (value.length() <= 150 && value.codePoints().anyMatch(Character::isLetter)
+                    && !value.startsWith("*") && !value.endsWith("*")
+                    && !OTHER_FIELD.matcher(normalize(value)).find()
+                    && !PROTECTED_NAME.matcher(value).find()) names.add(value);
         }
         return new Evidence(debit, date == null ? null : date.day(), date == null ? null : date.time(),
                 unique(names), original, rate, date == null || date.offset() == null ? null : date.offset().getId());

@@ -18,14 +18,20 @@ public class EmailCandidateService {
 
     private final EmailTextTriage triage = new EmailTextTriage();
     private final BankEmailEvidence bankEvidence = new BankEmailEvidence();
-    private static final Pattern SECURITY = Pattern.compile("\\b(?:codigo (?:de seguridad|de verificacion|de confirmacion)|clave (?:dinamica|temporal)|otp|one.time (?:password|code)|verification code|forwarding confirmation|confirmacion de reenvio)\\b");
-    private static final Pattern NOT_EXPENSE = Pattern.compile("\\b(?:temporary (?:hold|auth)|preautorizaci[oó]n|retencion temporal|transaccion rechazada|pago (?:declinado|rechazado)|compra rechazada|retiro (?:de efectivo|en cajero)|retiro|pago pendiente|proximo vencimiento|publicidad|newsletter|transferencia (?:entre|a) (?:mis |tus )?cuentas propias)\\b");
+    private static final Pattern SECURITY = Pattern.compile("\\b(?:codigo de (?:seguridad|verificacion|confirmacion|validacion)|clave (?:dinamica|temporal)|otp|one.time (?:password|code)|verification code|forwarding confirmation|confirmacion de reenvio)\\b");
+    private static final Pattern NOT_EXPENSE = Pattern.compile(
+            "\\b(?:temporary (?:hold|auth)|preautorizacion|retencion temporal|(?:compra|transaccion|operacion) (?:fue )?rechazada"
+            + "|se rechazo (?:tu |la )?compra|pago (?:declinado|rechazado)|retiro|pago pendiente|proximo vencimiento|publicidad|newsletter"
+            + "|transferencia (?:entre|a) (?:(?:mis|tus) cuentas|cuentas propias)"
+            + "|recepcion de (?:yapeo|plin)|recibiste (?:un )?(?:yapeo|plin)|te yapearon)\\b");
     private static final Pattern REFUND = Pattern.compile("\\b(?:devolucion|reembolso|refund|reversion|estorno|anulacion)\\b");
     private static final Pattern PURPOSE = Pattern.compile("\\b(?:transferencia|plin|yape(?:o)?)\\b");
     private static final Pattern FINANCIAL = Pattern.compile("\\b(?:compra|consumo|transaccion|recibo|factura|receipt|purchase|card payment|cargo|debitado|comision)\\b");
     private static final Pattern CONSUMPTION = Pattern.compile("\\bconsumo (?:(?:con|de) (?:tu |la )?)?tarjeta\\b");
     private static final Pattern BCP_SECURITY_FOOTER = Pattern.compile(
-            "(?m)^[ \\t]*el bcp nunca te solicitara datos confidenciales por correo\\b");
+            "(?m)^\\h*el bcp nunca te solicitara datos confidenciales por correo\\b");
+    private static final Pattern BCP_OTP_WARNING = Pattern.compile(
+            "(?:no compartas tu codigo de validacion otp\\.|codigo de validacion otp o clave token, para resolver supuestos problemas\\b)");
     private final ExpenseDraftService drafts;
     public EmailCandidateService(ExpenseDraftService drafts) {
         this.drafts = drafts;
@@ -35,17 +41,15 @@ public class EmailCandidateService {
         requireIdentity(userId, fingerprint);
         String text = EmailBody.text(plain, html);
         String normalizedSubject = subject == null ? "" : normalize(subject);
-        if (text != null && CONSUMPTION.matcher(normalizedSubject).find() && normalizedSubject.contains("bcp")) {
-            // The bank's standard warning mentions OTPs but is not itself a verification message.
-            var lines = text.split("\\R", -1);
-            for (int i = 0; i < lines.length; i++) {
-                if (BCP_SECURITY_FOOTER.matcher(normalize(lines[i])).find()) {
-                    text = String.join("\n", java.util.Arrays.copyOf(lines, i));
-                    break;
-                }
-            }
+        String body = text == null ? "" : normalize(text);
+        var footer = BCP_SECURITY_FOOTER.matcher(body);
+        if (normalizedSubject.contains("bcp") && footer.find()) {
+            // Disregard only the warning itself. A real code before or after it still vetoes the message.
+            String warning = body.substring(footer.start()).replaceAll("\\s+", " ");
+            body = body.substring(0, footer.start()) + BCP_OTP_WARNING.matcher(warning).replaceFirst("");
         }
-        String normalized = normalize((subject == null ? "" : subject) + "\n" + (text == null ? "" : text));
+        body = body.replace('*', ' ').replaceAll("\\s+", " ");
+        String normalized = normalizedSubject + "\n" + body;
         if (SECURITY.matcher(normalized).find()) return Result.IGNORED;
         if (text == null || (subject != null && subject.length() > 512)) return Result.NEEDS_REVIEW;
         if (NOT_EXPENSE.matcher(normalized).find()) return Result.IGNORED;
@@ -53,7 +57,7 @@ public class EmailCandidateService {
         boolean purpose = PURPOSE.matcher(normalized).find();
         if (!refund && !purpose && !FINANCIAL.matcher(normalized).find()) return Result.IGNORED;
 
-        var result = triage.decide(subject, text, ignored -> new ModelUnavailable());
+        var result = triage.decide(subject, body, ignored -> new ModelUnavailable());
         if (result.outcome() == Outcome.IGNORE) return Result.IGNORED;
         var evidence = bankEvidence.extract(text);
         var debit = evidence.debit();

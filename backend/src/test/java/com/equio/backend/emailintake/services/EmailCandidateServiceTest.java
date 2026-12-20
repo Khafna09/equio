@@ -2,6 +2,8 @@ package com.equio.backend.emailintake.services;
 
 import com.equio.backend.emailintake.domain.ExpenseDraft;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 
 import java.math.BigDecimal;
@@ -15,6 +17,13 @@ import static org.mockito.Mockito.*;
 
 class EmailCandidateServiceTest {
     private static final String KEY = "a".repeat(64);
+    private static final String WARNING = """
+
+            El BCP nunca te solicitará datos confidenciales por correo, tales como tu
+            clave secreta o número de tarjeta, código CVV,
+            código de validación OTP o clave Token, para resolver supuestos problemas
+            con tus cuentas.
+            """;
     private final ExpenseDraftService drafts = mock(ExpenseDraftService.class);
     private final EmailCandidateService candidate = new EmailCandidateService(drafts);
 
@@ -85,6 +94,79 @@ class EmailCandidateServiceTest {
     void refundsCannotBeConfusedWithNewExpenses() {
         var result = capture("Devolucion", "Importe: S/ 13.50\nFecha: 20/11/2025 11:40", null);
         assertEquals(REFUND, result.reviewReason());
+    }
+
+    @Test
+    void forwardedRefundWithStandardWarningIsReviewOnly() {
+        var result = capture("Fwd: Realizamos una devolución de una operación a tu Tarjeta de Débito BCP", """
+                ---------- Forwarded message ---------
+                From: Notificaciones <banco@example.test>
+                Subject: Realizamos una devolución de una operación a tu Tarjeta de Débito
+                BCP - Servicio de Notificaciones BCP
+                To: titular@example.test
+
+                Hemos devuelto el monto de *S/ 8.50* a tu cuenta.
+                Total devuelto *S/ 8.50*
+                Fecha y hora *21 de noviembre de 2025 - 03:04 PM*
+                Nombre del Comercio *Tienda Uno*
+                """ + WARNING, null);
+        assertEquals(REFUND, result.reviewReason());
+        assertEquals(ExpenseDraft.Status.PENDING, result.status());
+        assertEquals("Tienda Uno", result.description());
+        assertEquals(new BigDecimal("8.50"), result.amount());
+        assertEquals(LocalDateTime.of(2025, 11, 21, 15, 4), result.occurredAt());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Empresa *Café Central*", "Empresa: Café Central", "Empresa\tCafé Central",
+            "Nombre del Comercio *Café Central*", "Comercio: *Café Central*"})
+    void extractsOnlyTheLabelledMerchantFromConsumption(String company) {
+        var result = capture("Fwd: Realizaste un consumo con tu Tarjeta de Débito BCP",
+                "Total del consumo *S/ 21.30*\nFecha y hora *20 de noviembre de 2025 - 09:20 AM*\n"
+                        + company + "\nNúmero de operación *123456*" + WARNING, null);
+        assertEquals("Café Central", result.description());
+        assertNull(result.categoryId());
+        assertEquals(UNVERIFIED_SOURCE, result.reviewReason());
+        assertEquals(new BigDecimal("21.30"), result.amount());
+        assertEquals(LocalDateTime.of(2025, 11, 20, 9, 20), result.occurredAt());
+    }
+
+    @Test
+    void htmlTableMaySplitMerchantAcrossCells() {
+        var result = capture("Compra aprobada", null, """
+                <table><tr><td>Empresa</td><td>Tienda Uno</td></tr>
+                <tr><td>Importe:</td><td>S/ 8.50</td></tr></table>
+                """);
+        assertEquals("Tienda Uno", result.description());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Empresa *PLIN Persona*", "Empresa *Tienda 123456*", "Empresa *persona@example.test*",
+            "Empresa *Tienda Uno*\nComercio: Tienda Dos", "Empresa\nFecha y hora *12:00 PM*",
+            "Empresa *Tienda sin cierre", "Empresa no disponible"})
+    void skipsSensitiveConflictingOrMissingNames(String company) {
+        assertNull(capture("Compra aprobada", "Importe: S/ 8.50\n" + company, null).description());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Transferencia entre mis cuentas", "Recibiste un *yapeo de S/ 8.50*",
+            "Constancia de recepción de Yapeo a celular", "Tu compra fue rechazada", "Se rechazó tu compra"})
+    void ignoresNonExpensesEvenWithoutSecurityBoilerplate(String status) {
+        String body = status + "\nImporte: S/ 8.50\nFecha y hora *20 de noviembre de 2025 - 09:20 AM*";
+        for (String suffix : new String[]{"", WARNING}) {
+            assertEquals(IGNORED, candidate.processIncoming(1, KEY, "Notificación BCP", body + suffix, null));
+        }
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void standardWarningNeverMasksAnActualSecurityNotice() {
+        String subject = "Consumo con tu tarjeta BCP";
+        String notice = "Importe: S/ 8.50\nCódigo de validación OTP: 123456\n";
+        for (String body : new String[]{notice + WARNING, WARNING + notice, WARNING + "Código de seguridad: 123456\nS/ 8.50"}) {
+            assertEquals(IGNORED, candidate.processIncoming(1, KEY, subject, body, null));
+        }
+        verifyNoInteractions(drafts);
     }
 
     @Test

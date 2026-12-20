@@ -85,6 +85,7 @@ function DraftEditor({ detail, onClose, onChange }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (adjustment) return;
     void act('approve');
   }
 
@@ -210,6 +211,8 @@ export function EmailDraftsPanel() {
             <li key={draft.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 py-2 dark:border-neutral-700">
               <div className="min-w-0 break-words">
                 <p className="font-medium">{draft.description ?? t(ns + 'expense')}</p>
+                {(draft.reviewReason === 'REFUND' || draft.reviewReason === 'CARD_PAYMENT') &&
+                  <p className="text-sm text-amber-800 dark:text-amber-300">{t(ns + draft.reviewReason)}</p>}
                 <p>{draft.amount !== null ? (draft.currency ?? '') + ' ' + draft.amount.toFixed(2) : t(ns + 'missingAmount')}
                   {' · '}{draft.occurredAt?.replace('T', ' ') ?? draft.operationDate ?? t(ns + 'missingDate')}</p>
               </div>

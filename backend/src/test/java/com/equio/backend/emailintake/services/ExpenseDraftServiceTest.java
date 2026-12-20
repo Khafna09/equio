@@ -56,6 +56,21 @@ class ExpenseDraftServiceTest {
     }
 
     @Test
+    void refundCannotBeApprovedOrLinkedEvenWithConfirmation() {
+        var refund = new ExpenseDraft(id, amount, "PEN", "Tienda Uno", date, Status.PENDING, null,
+                date.toLocalDate(), ExpenseDraft.ReviewReason.REFUND, null, 0, null, null, null, null);
+        when(drafts.find(1, id)).thenReturn(Optional.of(refund));
+        var conflict = assertThrows(BusinessConflictException.class,
+                () -> service.approve(1, id, amount, "PEN", refund.description(), date, null,
+                        0L, true, java.util.List.of()));
+        assertEquals("DRAFT_NOT_EXPENSE", conflict.getCode());
+        assertThrows(BusinessConflictException.class, () -> service.link(1, id, 0, 11));
+        verify(drafts, times(2)).find(1, id);
+        verifyNoMoreInteractions(drafts);
+        verifyNoInteractions(movements);
+    }
+
+    @Test
     void mismatchedCurrencyForeignDraftAndDiscardNeverCreateMovement() {
         when(drafts.find(1, id)).thenReturn(Optional.of(draft(Status.PENDING, null)));
         when(preferences.findPreferences(1L)).thenReturn(new ProfilePreferencesService.Preferences("es", "USD"));
