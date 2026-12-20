@@ -19,10 +19,19 @@ public final class BankEmailEvidence {
     private static final String NUMBER = "\\d{1,10}(?:[., \\u00a0]\\d{3}){0,3}(?:[.,]\\d{1,2})?";
     private static final Pattern MONEY = Pattern.compile("(?i)(?<![\\w.,+/-])(?:(" + CODE + ")\\s*(" + NUMBER
             + ")|(" + NUMBER + ")\\s*(" + CODE + "))(?![\\w/]|[.,]\\d|[ \\u00a0]\\d)");
-    private static final Pattern DEBIT = Pattern.compile("\\b(?:total (?:debitado|cobrado|pagado)|cargo efectivo|monto debitado|amount charged|total paid)\\s*:?\\s*$");
-    private static final Pattern OPERATION = Pattern.compile("\\b(?:monto (?:de (?:la )?(?:compra|operacion|transferencia)|original)|importe(?: original)?|total de (?:la )?compra|transaction amount)\\s*:?\\s*$");
-    private static final Pattern AUXILIARY = Pattern.compile("\\b(?:saldo(?: disponible| anterior| actual)?|linea disponible|limite|subtotal|impuesto|igv|descuento|tipo de cambio|comision|iva|tax|balance)\\s*:?\\s*$");
-    private static final Pattern RATE = Pattern.compile("(?im)^\\s*tipo de cambio\\s*:\\s*(?:s/\\s*)?(\\d{1,6}(?:[.,]\\d{1,8})?)\\s*$");
+    private static final Pattern DEBIT = label("total (?:debitado|cobrado(?: al tipo de cambio)?|pagado|pago)"
+            + "|cargo efectivo|monto debitado|amount (?:charged|paid)|total paid");
+    private static final Pattern OPERATION = label("monto (?:de (?:la )?(?:compra|operacion|transferencia)|original|transferido)"
+            + "|importe(?: original)?|total de (?:la )?compra|transaction amount|transferencia de");
+    private static final Pattern AUXILIARY = label("saldo(?: disponible| anterior| actual)?|linea disponible|limite|subtotal"
+            + "|(?:impuestos?|igv|iva|vat|tax)(?: incluido| included)?(?: de| of)?|descuento|tipo de cambio|comision|balance"
+            + "|exchange rate|amount due|total a pagar|proximo (?:pago|cobro|cargo)|next (?:payment|charge)");
+    private static final Pattern FUTURE = Pattern.compile("\\b(?:se renovara|renovara automaticamente|cambiara automaticamente"
+            + "|se cobrara|se te cobrara|will (?:renew|be charged)|renews? (?:on|at)|next billing)"
+            + "\\b[^.!?;:\\n]{0,105}:?\\s*$");
+    private static final Pattern RATE = Pattern.compile("(?<!\\bal )\\b(?:tipo de cambio|exchange rate)\\s*:?\\s*(?:s/\\s*)?"
+            + "(\\d{1,6}(?:[.,]\\d{1,8})?)(?![\\w.,])");
+    private static final Pattern SOFT_WRAP = Pattern.compile("(?<!\\n)\\n(?!\\n)");
     private static final Pattern DATES = Pattern.compile("\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4})"
             + "|(\\d{1,2}) (?:de )?([a-z]+) (?:de )?(\\d{4})|([a-z]+) (\\d{1,2}), (\\d{4}))"
             + "(?:[t, \\t-]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:[ \\t]*(am|pm))?"
@@ -40,9 +49,20 @@ public final class BankEmailEvidence {
             + "(?:\\h*:\\h*+(?:\\R)?|\\h+(?=\\*)| *\\t|\\h*\\R)\\h*+([^\\r\\n]{1,152})$");
     private static final Pattern OTHER_FIELD = Pattern.compile(
             "^(?:fecha|hora|importe|monto|total|tarjeta|numero|n[°º]|codigo|operacion|cuenta|saldo|moneda|destinatario|titular|tipo de)\\b");
-    private static final Pattern PROTECTED_NAME = Pattern.compile("(?i)https?://|[@\\p{Cc}\\p{Cf}\\p{Cs}]|\\d{4,}|^\\s*(?:plin|yape)\\b");
-    private static final Pattern NON_TRANSACTION_DATE = Pattern.compile("\\b(?:fecha (?:del correo|de (?:emision|recepcion|vencimiento))|sent|enviado|received|due date)\\s*:?\\s*$");
-    private static final Pattern OPERATION_DATE = Pattern.compile("\\b(?:fecha (?:y hora )?(?:de (?:la )?)?(?:operacion|transaccion|compra|cargo)|transaction date)\\s*:?\\s*$");
+    private static final Pattern PROTECTED_NAME = Pattern.compile("(?i)https?://|[@\\p{Cc}\\p{Cf}\\p{Cs}]|\\d{4,}"
+            + "|(?:\\d[ .-]?){7}|\\b(?:plin|yape|destinatario|beneficiario|titular|cuenta|tarjeta)\\b");
+    private static final Pattern TERMINAL_PREFIX = Pattern.compile("^\\d{4,8}\\h+(?=\\p{L})");
+    private static final Pattern REFERENCE_SUFFIX = Pattern.compile("\\h*(?:\\*|#|\\b(?:ref\\.?|terminal|pos)\\h*:?\\h*)\\d{4,16}$",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern NON_TRANSACTION_DATE = label("fecha del correo|(?:fecha de )?(?:emision|recepcion|vencimiento"
+            + "|renovacion|entrega|envio)|sent|enviado|received|due date|(?:renewal|delivery|expiration|invoice) date"
+            + "|proximo (?:cobro|pago|cargo)|next (?:payment|charge)");
+    private static final Pattern OPERATION_DATE = label("fecha y hora|fecha (?:y hora )?(?:de (?:la )?|del )?"
+            + "(?:operacion|transaccion|compra|cargo|pedido|pago)|(?:transaction|order|purchase|payment) date|paid on");
+
+    private static Pattern label(String alternatives) {
+        return Pattern.compile("\\b(?:" + alternatives + ")\\s*:?\\s*$");
+    }
 
     public record Money(BigDecimal amount, String currency) {}
     public record Evidence(Money debit, LocalDate day, LocalDateTime time, String merchant, Money original,
@@ -50,47 +70,60 @@ public final class BankEmailEvidence {
     private record DateValue(LocalDate day, LocalDateTime time, ZoneOffset offset) {}
 
     public Evidence extract(String text) {
+        // Preserve field boundaries for names. Fold soft wraps and emphasis only for numeric evidence.
+        String fields = normalize(text).replace('*', ' ').replaceAll("\\h+", " ").replaceAll(" *\\R *", "\n");
+        var money = extractAmounts(fields);
+        var date = extractDate(SOFT_WRAP.matcher(fields).replaceAll(" "));
+        return new Evidence(money.debit(), date == null ? null : date.day(), date == null ? null : date.time(),
+                extractMerchant(text), money.original(), money.rate(),
+                date == null || date.offset() == null ? null : date.offset().getId());
+    }
+
+    private record Amounts(Money debit, Money original, BigDecimal rate) {}
+
+    private static Amounts extractAmounts(String text) {
         var primary = new LinkedHashSet<Money>();
         var debits = new LinkedHashSet<Money>();
         var operationAmounts = new LinkedHashSet<Money>();
         var unlabelled = new LinkedHashSet<Money>();
         var amounts = MONEY.matcher(text);
         while (amounts.find()) {
-            String label = prefix(text, amounts.start());
-            if (AUXILIARY.matcher(label).find()) continue;
+            String label = SOFT_WRAP.matcher(prefix(text, amounts.start())).replaceAll(" ");
+            boolean charged = DEBIT.matcher(label).find();
+            if (!charged && (AUXILIARY.matcher(label).find() || FUTURE.matcher(label).find())) continue;
             String literal = amounts.group(2) != null ? amounts.group(2) : amounts.group(3);
             String code = amounts.group(1) != null ? amounts.group(1) : amounts.group(4);
             var value = new Money(decimal(literal), currency(code));
-            if (DEBIT.matcher(label).find()) debits.add(value);
+            if (charged) debits.add(value);
             else if (OPERATION.matcher(label).find()) operationAmounts.add(value);
             else unlabelled.add(value);
             primary.add(value);
         }
         Money debit = valid(unique(debits.isEmpty() ? primary : debits));
-        Money original = valid(unique(operationAmounts));
+        Money original = unique(operationAmounts);
         BigDecimal rate = rate(text);
         // An unexplained amount alongside a debit may be a second transaction.
-        if (debit != null && unlabelled.stream().anyMatch(value -> !value.equals(unique(debits)))) {
-            if (!debits.isEmpty()) debit = null;
+        if (debit == null || debits.isEmpty()) return new Amounts(debit, null, null);
+        for (Money value : unlabelled) {
+            if (!value.equals(debit) && !value.equals(original)) return new Amounts(null, null, null);
         }
-        if (debit != null && !debits.isEmpty() && operationAmounts.stream().anyMatch(value -> !value.equals(unique(debits)))) {
-            if (original == null || debit.currency().equals(original.currency()) || rate == null
-                    || debit.amount().divide(rate, 2, RoundingMode.HALF_UP).compareTo(original.amount()) != 0) {
-                debit = null;
-            }
+        if (operationAmounts.isEmpty() || debit.equals(original)) return new Amounts(debit, null, null);
+        if (original == null || original.amount() == null || original.amount().signum() <= 0
+                || debit.currency().equals(original.currency()) || rate == null
+                || debit.amount().divide(rate, 2, RoundingMode.HALF_UP).compareTo(original.amount()) != 0) {
+            return new Amounts(null, null, null);
         }
-        if (debit == null || original == null || debit.equals(original)) {
-            original = null;
-            rate = null;
-        }
+        // An ambiguous symbol may corroborate the conversion but never establishes a currency.
+        return valid(original) == null ? new Amounts(debit, null, null) : new Amounts(debit, original, rate);
+    }
+
+    private static DateValue extractDate(String normalized) {
         var allDates = new LinkedHashSet<DateValue>();
-        var operationDates = new LinkedHashSet<DateValue>();
-        String normalized = normalize(text);
         var dates = DATES.matcher(normalized);
-        boolean invalid = false;
         while (dates.find()) {
             String label = prefix(normalized, dates.start());
             if (NON_TRANSACTION_DATE.matcher(label).find()) continue;
+            if (!OPERATION_DATE.matcher(label).find() && FUTURE.matcher(label).find()) continue;
             try {
                 LocalDate day = parseDay(dates);
                 if (day == null) continue;
@@ -98,14 +131,15 @@ public final class BankEmailEvidence {
                 ZoneOffset offset = dates.group(17) == null ? null : offset(dates.group(17));
                 var value = new DateValue(day, time, offset);
                 allDates.add(value);
-                if (OPERATION_DATE.matcher(label).find()) operationDates.add(value);
             } catch (DateTimeException | NumberFormatException ex) {
-                invalid = true;
+                return null;
             }
         }
-        var date = invalid ? null : unique(operationDates.isEmpty() ? allDates : operationDates);
-        // An unlabelled second timestamp is not safe to silently combine with the selected amount.
-        if (allDates.size() > 1) date = null;
+        // Do not silently attach an unrelated, unexplained second timestamp to the debit.
+        return unique(allDates);
+    }
+
+    private static String extractMerchant(String text) {
         var names = new LinkedHashSet<String>();
         var name = MERCHANT.matcher(text);
         while (name.find()) {
@@ -113,13 +147,14 @@ public final class BankEmailEvidence {
             if (value.startsWith("*") && value.endsWith("*") && value.length() > 1) {
                 value = value.substring(1, value.length() - 1).strip();
             }
+            value = TERMINAL_PREFIX.matcher(value).replaceFirst("");
+            value = REFERENCE_SUFFIX.matcher(value).replaceFirst("").strip();
             if (value.length() <= 150 && value.codePoints().anyMatch(Character::isLetter)
                     && !value.startsWith("*") && !value.endsWith("*")
                     && !OTHER_FIELD.matcher(normalize(value)).find()
                     && !PROTECTED_NAME.matcher(value).find()) names.add(value);
         }
-        return new Evidence(debit, date == null ? null : date.day(), date == null ? null : date.time(),
-                unique(names), original, rate, date == null || date.offset() == null ? null : date.offset().getId());
+        return unique(names);
     }
 
     private static LocalDate parseDay(java.util.regex.Matcher match) {
@@ -154,11 +189,7 @@ public final class BankEmailEvidence {
     }
 
     private static String prefix(String text, int index) {
-        int start = Math.max(Math.max(0, index - 100), text.lastIndexOf('\n', index - 1) + 1);
-        if (text.substring(start, index).isBlank() && start > 0 && text.charAt(start - 1) == '\n') {
-            start = Math.max(Math.max(0, index - 100), text.lastIndexOf('\n', start - 2) + 1);
-        }
-        return normalize(text.substring(start, index)).strip();
+        return text.substring(Math.max(0, index - 140), index).strip();
     }
 
     static String normalize(String text) {
@@ -191,7 +222,7 @@ public final class BankEmailEvidence {
 
     private static BigDecimal rate(String text) {
         var values = new LinkedHashSet<BigDecimal>();
-        var matcher = RATE.matcher(normalize(text));
+        var matcher = RATE.matcher(text);
         while (matcher.find()) values.add(new BigDecimal(matcher.group(1).replace(',', '.')).stripTrailingZeros());
         var value = unique(values);
         return value != null && value.signum() > 0 ? value : null;
