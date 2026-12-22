@@ -48,11 +48,12 @@ public class ExpenseDraftRepository {
     public void storeReplayedHint(long userId, String fingerprint, ExpenseDraft draft) {
         jdbc.sql("""
                 UPDATE email_expense_drafts SET dollar_amount_hint = ?, version = version + 1
-                WHERE user_id = ? AND delivery_fingerprint = ? AND status = 'PENDING' AND evidence_kind = 'BANK'
+                WHERE user_id = ? AND delivery_fingerprint = ? AND status = 'PENDING' AND evidence_kind = ?
                   AND review_reason = 'INCOMPLETE' AND amount IS NULL AND currency IS NULL AND dollar_amount_hint IS NULL
                   AND description = ? AND operation_date = ? AND occurred_at IS NOT DISTINCT FROM ?
                   AND original_time_offset IS NOT DISTINCT FROM ?
                 """).param(draft.dollarAmountHint()).param(userId).param(fingerprint)
+                .param(draft.evidenceKind().name())
                 .param(draft.description()).param(draft.operationDate()).param(draft.occurredAt())
                 .param(draft.originalTimeOffset()).update();
     }

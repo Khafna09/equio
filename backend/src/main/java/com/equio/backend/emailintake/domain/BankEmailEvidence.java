@@ -19,7 +19,7 @@ public final class BankEmailEvidence {
     private static final Pattern BANK = Pattern.compile("\\b(?:consumo con|consumo tarjeta|tarjeta de (?:debito|credito)|card ending|card transaction|debitado de tu cuenta)\\b");
     private static final Pattern SELLER = Pattern.compile(
             "(?imu)^\\h*(?:your receipt from|receipt from|(?:seu |tu )?recibo de|seller:|vendedor:)\\h+"
-            + "([\\p{L}][\\p{L}\\p{N} &'’.-]{1,70}?)(?=\\h+(?:(?:US|R)?\\$|S/|EUR\\b|USD\\b|PEN\\b|#|n[º°])|\\h*$)");
+            + "([\\p{L}][\\p{L}\\p{N} &'’.,-]{1,70}?)(?=\\h+(?:(?:US|R)?\\$|S/|EUR\\b|USD\\b|PEN\\b|#|n[º°])|\\h*$)");
     private static final Pattern STORE = Pattern.compile("(?imu)^\\h*(?:compraste|adquiriste|se renovó tu suscripción|se renovo tu suscripcion)"
             + " [^\\r\\n.]{1,90}? en ([\\p{L}][\\p{L}\\p{N} &'-]{1,50}?)(?=\\.| y se |$)");
 
@@ -62,8 +62,10 @@ public final class BankEmailEvidence {
     private static final Pattern RATE = Pattern.compile("(?<!\\bal )\\b(?:tipo de cambio|exchange rate)\\s*:?\\s*(?:s/\\s*)?"
             + "(\\d{1,6}(?:[.,]\\d{1,8})?)(?![\\w.,])");
     private static final Pattern SOFT_WRAP = Pattern.compile("(?<!\\n)\\n(?!\\n)");
-    private static final Pattern DATES = Pattern.compile("\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4})"
-            + "|(\\d{1,2}) (?:de )?([a-z]+) (?:de )?(\\d{4})|([a-z]+) (\\d{1,2}), (\\d{4}))"
+    private static final String DAY = "\\b(?:(\\d{4})-(\\d{2})-(\\d{2})|(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{4})"
+            + "|(\\d{1,2}) (?:de )?([a-z]+) (?:de )?(\\d{4})|([a-z]+) (\\d{1,2}), (\\d{4}))";
+    private static final Pattern BILLING_RANGE = Pattern.compile("(?m)^ *" + DAY + " *(?:[-\\u2013\\u2014]| to | al ) *" + DAY + " *$");
+    private static final Pattern DATES = Pattern.compile(DAY
             + "(?:[t, \\t-]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:[ \\t]*(am|pm))?"
             + "(?:[ \\t]*(?:gmt|utc)?(z|[+-]\\d{1,2}(?::?\\d{2})?))?)?(?![\\w:])");
     private static final Map<String, Integer> MONTHS = Map.ofEntries(
@@ -100,9 +102,15 @@ public final class BankEmailEvidence {
     private record DateValue(LocalDate day, LocalDateTime time, ZoneOffset offset) {}
 
     public Evidence extract(String text) {
+        return extract(text, false);
+    }
+
+    public Evidence extract(String text, boolean receipt) {
         // Preserve field boundaries for names. Fold soft wraps and emphasis only for numeric evidence.
         String fields = normalize(text).replace('*', ' ').replaceAll("\\h+", " ").replaceAll(" *\\R *", "\n");
-        var money = extractAmounts(fields);
+        var money = extractAmounts(fields, receipt);
+        // Only standalone periods, never two separately labelled payment dates.
+        if (receipt) fields = BILLING_RANGE.matcher(fields).replaceAll("");
         var date = extractDate(SOFT_WRAP.matcher(fields).replaceAll(" "));
         return new Evidence(money.debit(), date == null ? null : date.day(), date == null ? null : date.time(),
                 extractMerchant(text), money.original(), money.rate(),
@@ -115,25 +123,58 @@ public final class BankEmailEvidence {
         }
     }
 
-    private static Amounts extractAmounts(String text) {
+    private static final Pattern RECEIPT_TOTAL = Pattern.compile("(?:^|\\n)total *:? *$");
+    private static final Pattern NET = label("subtotal|total excluding tax|total sin impuestos");
+    private static final Pattern TAX = label("(?:vat|tax|igv|iva|impuesto)(?: - [a-z ]{1,32})?(?: \\(\\d{1,2}(?:[.,]\\d+)?%\\))?");
+
+    private static Amounts extractAmounts(String text, boolean receipt) {
         var primary = new LinkedHashSet<Money>();
         var debits = new LinkedHashSet<Money>();
         var operationAmounts = new LinkedHashSet<Money>();
         var unlabelled = new LinkedHashSet<Money>();
+        var totals = new LinkedHashSet<Money>();
+        var net = new LinkedHashSet<Money>();
+        var taxes = new LinkedHashSet<Money>();
         var amounts = MONEY.matcher(text);
         while (amounts.find()) {
-            String label = SOFT_WRAP.matcher(prefix(text, amounts.start())).replaceAll(" ");
+            String field = prefix(text, amounts.start());
+            String label = SOFT_WRAP.matcher(field).replaceAll(" ");
             boolean charged = DEBIT.matcher(label).find();
-            if (!charged && (AUXILIARY.matcher(label).find() || FUTURE.matcher(label).find())) continue;
             String literal = amounts.group(2) != null ? amounts.group(2) : amounts.group(3);
             String code = amounts.group(1) != null ? amounts.group(1) : amounts.group(4);
             var value = new Money(decimal(literal), currency(code));
+            if (receipt) {
+                if (RECEIPT_TOTAL.matcher(field).find()) totals.add(value);
+                if (NET.matcher(label).find()) net.add(value);
+                else if (TAX.matcher(label).find()) taxes.add(value);
+            }
+            if (!charged && (AUXILIARY.matcher(label).find() || FUTURE.matcher(label).find())) continue;
             if (charged) debits.add(value);
             else if (OPERATION.matcher(label).find()) operationAmounts.add(value);
             else unlabelled.add(value);
             primary.add(value);
         }
         Money debit = valid(unique(debits.isEmpty() ? primary : debits));
+        if (receipt && debit == null) {
+            Money paid = unique(debits);
+            if (paid == null || paid.currency() != null || !validAmount(paid.amount())
+                    || !operationAmounts.isEmpty() || (!totals.isEmpty() && !paid.equals(unique(totals)))) {
+                return new Amounts(null, null, null);
+            }
+            // Extra prices are only explained when net + tax reconciles to both total and paid.
+            primary.remove(paid);
+            if (!primary.isEmpty() || !net.isEmpty() || !taxes.isEmpty()) {
+                Money base = unique(net);
+                Money tax = unique(taxes);
+                if (totals.isEmpty() || base == null || tax == null || base.currency() != null || tax.currency() != null
+                        || !validAmount(base.amount()) || !validAmount(tax.amount())
+                        || base.amount().add(tax.amount()).compareTo(paid.amount()) != 0
+                        || !primary.stream().allMatch(v -> v.equals(base) || v.equals(tax))) {
+                    return new Amounts(null, null, null);
+                }
+            }
+            return new Amounts(null, null, null, paid.amount());
+        }
         Money original = unique(operationAmounts);
         Money onlyAmount = unique(primary);
         if (onlyAmount != null && onlyAmount.currency() == null && validAmount(onlyAmount.amount())

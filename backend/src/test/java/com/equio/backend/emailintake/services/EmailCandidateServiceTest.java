@@ -16,6 +16,65 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class EmailCandidateServiceTest {
+    private static final String ITEMIZED = """
+            ---------- Forwarded message ----------
+            From: Example Seller
+            Date: Tue, Jan 20, 2026 at 4:45 PM
+            Subject: Your receipt
+            To: Customer
+
+            Your receipt from Orchard, Inc. #1234-5678
+            Receipt from Orchard, Inc.
+            $23.60
+            Paid on December 14, 2025 with [image: card]
+
+            Dec 14, 2025\u2013Jan 14, 2026
+
+            Service
+            $20.00
+
+            Subtotal
+            $20.00
+
+            Total excluding tax
+            $20.00
+
+            VAT - Peru (18%)
+            $3.60
+
+            Total
+            $23.60
+
+            Amount paid
+            $23.60
+            """;
+
+    @Test
+    void receiptUsesPaymentDayAndReconciledHintNotPeriodOrForwardTime() {
+        var draft = capture("Fwd: Your receipt", ITEMIZED.replace("\n", "\r\n"), null);
+        assertEquals(ExpenseDraft.EvidenceKind.RECEIPT, draft.evidenceKind());
+        assertEquals("Orchard, Inc.", draft.description());
+        assertEquals(LocalDate.of(2025, 12, 14), draft.operationDate());
+        assertNull(draft.occurredAt());
+        assertNull(draft.amount());
+        assertNull(draft.currency());
+        assertEquals(new BigDecimal("23.60"), draft.dollarAmountHint());
+        assertEquals(INCOMPLETE, draft.reviewReason());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Amount paid: $50", "Total: $50", "Extra: $50", "Amount charged: USD 23.60"})
+    void refusesContradictoryReceiptEvidence(String extra) {
+        assertNull(capture("Receipt", ITEMIZED + extra, null).dollarAmountHint());
+    }
+
+    @Test
+    void refusesMismatchedTaxAndConflictingPaymentsOrSecurityCodes() {
+        assertNull(capture("Receipt", ITEMIZED.replace("$3.60", "$3.65"), null).dollarAmountHint());
+        assertEquals(NEEDS_REVIEW, candidate.processIncoming(1, KEY, "Receipt", ITEMIZED + "Paid on December 15, 2025", null));
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, "Receipt", ITEMIZED + "Verification code: 123456", null));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"Your receipt from Mercado Azul USD 12.00", "Recibo de Mercado Azul US$ 12,00",
             "Mercado Azul\nCompraste un libro de Editorial Sol en Mercado Azul.",

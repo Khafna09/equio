@@ -10,6 +10,8 @@ import static com.equio.backend.emailintake.domain.ExpenseDraft.EvidenceKind.BAN
 public final class EmailDuplicateEvidence {
     private static final Set<String> DOLLAR_SYMBOL_CURRENCIES = Set.of("USD", "MXN", "COP", "CLP", "ARS");
     private static final Pattern CHANNEL_SUFFIX = Pattern.compile("(?:mail|online|web)$");
+    private static final Pattern LEGAL_SUFFIX = Pattern.compile(
+            "(?:,\\h*|\\h+)(?:pbc|inc|llc|ltd|corp|gmbh|s\\.?a(?:\\.?c)?|s\\.?r\\.?l)\\.?$");
     private static final Duration TIME_TOLERANCE = Duration.ofMinutes(2);
 
     public enum Kind { NONE, EXACT_FIELDS, TENTATIVE }
@@ -29,21 +31,38 @@ public final class EmailDuplicateEvidence {
 
         ExpenseDraft bank = first.evidenceKind() == BANK ? first : second;
         ExpenseDraft receipt = bank == first ? second : first;
-        if (receipt.currency() == null) return Kind.NONE;
-        boolean confirmedCurrency = receipt.currency().equals(bank.currency());
-        if (!confirmedCurrency && (bank.currency() != null || bank.dollarAmountHint() == null
-                || !DOLLAR_SYMBOL_CURRENCIES.contains(receipt.currency()))) return Kind.NONE;
+        boolean confirmedCurrency = receipt.currency() != null && receipt.currency().equals(bank.currency());
+        if (!confirmedCurrency && (!dollarCompatible(bank) || !dollarCompatible(receipt)
+                || (bank.currency() != null && receipt.currency() != null))) return Kind.NONE;
 
         String bankKey = merchantKey(bank.description());
         String receiptKey = merchantKey(receipt.description());
         boolean exact = bankKey.length() >= 4 && bankKey.equals(receiptKey);
         if (confirmedCurrency && exact) return Kind.EXACT_FIELDS;
+        if (bank.occurredAt() == null && receipt.occurredAt() == null) return Kind.NONE;
+
+        // A statement may separate the full merchant stem from a product with '*'.
+        // Two bare dollar symbols require a strong name, not a channel or fuzzy prefix.
+        String seller = merchantKey(LEGAL_SUFFIX.matcher(BankEmailEvidence.normalize(receipt.description())).replaceFirst(""));
+        String descriptor = bank.description();
+        int separator = descriptor.indexOf('*');
+        if (separator > 0 && separator == descriptor.lastIndexOf('*') && !descriptor.substring(separator + 1).isBlank()) {
+            descriptor = descriptor.substring(0, separator);
+        }
+        if (seller.codePoints().filter(Character::isLetter).count() >= 6 && seller.equals(merchantKey(descriptor))) {
+            return Kind.TENTATIVE;
+        }
+        if (bank.currency() == null && receipt.currency() == null) return Kind.NONE;
 
         // Documented statement descriptors can append channel text. Do not use arbitrary prefix similarity.
         boolean channelVariant = receiptKey.codePoints().filter(Character::isLetter).count() >= 6
                 && receiptKey.equals(CHANNEL_SUFFIX.matcher(bankKey).replaceFirst(""));
-        if (bank.occurredAt() == null && receipt.occurredAt() == null) return Kind.NONE;
         return exact || channelVariant ? Kind.TENTATIVE : Kind.NONE;
+    }
+
+    private static boolean dollarCompatible(ExpenseDraft draft) {
+        return draft.currency() == null ? draft.dollarAmountHint() != null && draft.amount() == null
+                : DOLLAR_SYMBOL_CURRENCIES.contains(draft.currency());
     }
 
     private static boolean compatibleTimes(ExpenseDraft first, ExpenseDraft second) {

@@ -126,6 +126,37 @@ class ExpenseDraftServiceTest {
     }
 
     @Test
+    void twoUnconfirmedDollarValuesNeedUniqueStrongMerchantEvidenceInBothDirections() {
+        var bank = evidence(EvidenceKind.BANK, null, "ORCHARD* PREMIUM", date, date);
+        var receipt = evidence(EvidenceKind.RECEIPT, null, "Orchard, LLC", null, date);
+        when(drafts.find(1L, bank.id())).thenReturn(Optional.of(bank));
+        when(drafts.find(1L, receipt.id())).thenReturn(Optional.of(receipt));
+        when(preferences.findPreferences(1L)).thenReturn(new ProfilePreferencesService.Preferences("es", "PEN"));
+        when(drafts.counterparts(1L, bank)).thenReturn(List.of(receipt));
+        when(drafts.counterparts(1L, receipt)).thenReturn(List.of(bank));
+        for (var draft : List.of(receipt, bank)) {
+            var detail = service.detail(1L, draft.id(), null, null);
+            assertTrue(detail.relatedDrafts().isEmpty());
+            assertNull(detail.tentativeRelatedDraft().currency());
+            assertNull(detail.tentativeRelatedDraft().amount());
+            assertEquals(amount, detail.tentativeRelatedDraft().dollarAmountHint());
+        }
+        for (var other : List.of(
+                evidence(EvidenceKind.BANK, null, "ORCHARDS* SERVICE", date, date),
+                evidence(EvidenceKind.BANK, null, "ORCHARDMAIL", date, date),
+                evidence(EvidenceKind.BANK, null, "ORCHARD", null, date),
+                evidence(EvidenceKind.BANK, "PEN", "ORCHARD", date, date),
+                evidence(EvidenceKind.BANK, null, "ORCHARD", date.plusDays(1), date.plusDays(1)))) {
+            assertEquals(EmailDuplicateEvidence.Kind.NONE, EmailDuplicateEvidence.compare(other, receipt));
+        }
+        var another = evidence(EvidenceKind.BANK, null, "ORCHARD* BASIC", date, date);
+        when(drafts.counterparts(1L, receipt)).thenReturn(List.of(bank, another));
+        assertNull(service.detail(1L, bank.id(), null, null).tentativeRelatedDraft());
+        assertNull(service.detail(1L, receipt.id(), null, null).tentativeRelatedDraft());
+        verifyNoInteractions(movements);
+    }
+
+    @Test
     void tentativeMatchesAbstainOnOtherCurrencyNameDayOrHour() {
         var bank = evidence(EvidenceKind.BANK, null, "ALDERCOURIERMAIL", date, date);
         for (var other : List.of(

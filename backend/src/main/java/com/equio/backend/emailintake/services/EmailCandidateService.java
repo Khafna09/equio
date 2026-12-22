@@ -71,7 +71,10 @@ public class EmailCandidateService {
 
         var result = triage.decide(subject, statusBody, ignored -> new ModelUnavailable());
         if (result.outcome() == Outcome.IGNORE) return Result.IGNORED;
-        var evidence = bankEvidence.extract(text);
+        var kind = refund || purpose || result.outcome() == Outcome.REFUND_REVIEW
+                || result.outcome() == Outcome.CARD_PAYMENT_REVIEW
+                ? null : BankEmailEvidence.kind(normalized, normalizedSubject);
+        var evidence = bankEvidence.extract(text, kind == ExpenseDraft.EvidenceKind.RECEIPT);
         var debit = evidence.debit();
         if (debit == null && evidence.day() == null) return Result.NEEDS_REVIEW;
         ReviewReason reason;
@@ -86,8 +89,6 @@ public class EmailCandidateService {
             reason = ReviewReason.UNVERIFIED_SOURCE;
         }
         var original = evidence.original();
-        var kind = refund || purpose || reason == ReviewReason.REFUND || reason == ReviewReason.CARD_PAYMENT
-                ? null : BankEmailEvidence.kind(normalized, normalizedSubject);
         String merchant = purpose ? null : evidence.merchant();
         if (merchant == null && kind == ExpenseDraft.EvidenceKind.RECEIPT) {
             merchant = BankEmailEvidence.receiptMerchant(text);
@@ -97,7 +98,7 @@ public class EmailCandidateService {
                 ExpenseDraft.Status.PENDING, null, evidence.day(), reason, null, 0,
                 original == null ? null : original.amount(), original == null ? null : original.currency(),
                 evidence.exchangeRate(), evidence.offset(), kind,
-                kind == ExpenseDraft.EvidenceKind.BANK ? evidence.dollarAmountHint() : null);
+                kind == null ? null : evidence.dollarAmountHint());
         return drafts.recordReview(userId, fingerprint, draft) ? Result.DRAFT_CREATED : Result.DUPLICATE;
     }
 
