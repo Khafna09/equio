@@ -17,6 +17,30 @@ import java.util.regex.Pattern;
 public final class BankEmailEvidence {
     private static final Pattern RECEIPT = Pattern.compile("\\b(?:recibo|receipt|fecha del pedido|order date)\\b");
     private static final Pattern BANK = Pattern.compile("\\b(?:consumo con|consumo tarjeta|tarjeta de (?:debito|credito)|card ending|card transaction|debitado de tu cuenta)\\b");
+    private static final Pattern SERVICE_PAYMENT = Pattern.compile(
+            "\\b(?:constancia|comprobante|confirmacion) de pago de (?:un )?servicios?\\b|\\bbill payment confirmation\\b");
+    private static final Pattern BANK_CONTEXT = Pattern.compile(
+            "\\b(?:banca (?:movil|por internet|digital)|cuenta (?:de origen|cargo|de cargo)|debito en cuenta|mobile banking|debited from)\\b");
+    private static final Pattern BILL = Pattern.compile("\\b(?:factura|recibo|invoice|bill)\\b");
+    private static final Pattern UNPAID = Pattern.compile(
+            "\\b(?:(?:factura|recibo|pago) (?:esta )?(?:pendiente|por pagar|vencid[ao])|sin pagar|pendiente de pago"
+            + "|unpaid|past due|payment (?:pending|overdue)|payment reminder|recordatorio de pago)\\b");
+    private static final Pattern DUE = Pattern.compile(
+            "\\b(?:vencimiento|vence|paga hasta|(?:importe|monto|total|saldo) a pagar|due date|amount due|payment due|pay by)\\b");
+    private static final Pattern SETTLED = Pattern.compile(
+            "\\b(?:pago (?:realizado|exitoso|confirmado|recibido)|total (?:pagado|debitado)|(?:factura|recibo) pagad[ao]"
+            + "|amount paid|paid on|payment (?:received|completed)|total paid)\\b");
+
+    public static boolean bankServicePayment(String normalized) {
+        return SERVICE_PAYMENT.matcher(normalized).find() && BANK_CONTEXT.matcher(normalized).find();
+    }
+
+    public static boolean pendingBill(String normalized) {
+        if (!BILL.matcher(normalized).find()) return false;
+        return UNPAID.matcher(normalized).find() || (DUE.matcher(normalized).find()
+                && !bankServicePayment(normalized) && !SETTLED.matcher(normalized).find());
+    }
+
     private static final Pattern SELLER = Pattern.compile(
             "(?imu)^\\h*(?:your receipt from|receipt from|(?:seu |tu )?recibo de|seller:|vendedor:)\\h+"
             + "([\\p{L}][\\p{L}\\p{N} &'’.,-]{1,70}?)(?=\\h+(?:(?:US|R)?\\$|S/|EUR\\b|USD\\b|PEN\\b|#|n[º°])|\\h*$)");
@@ -24,9 +48,11 @@ public final class BankEmailEvidence {
             + " [^\\r\\n.]{1,90}? en ([\\p{L}][\\p{L}\\p{N} &'-]{1,50}?)(?=\\.| y se |$)");
 
     public static ExpenseDraft.EvidenceKind kind(String normalized, String subject) {
+        if (bankServicePayment(normalized)) return ExpenseDraft.EvidenceKind.BANK;
         if (RECEIPT.matcher(normalize(subject)).find()) return ExpenseDraft.EvidenceKind.RECEIPT;
         if (BANK.matcher(normalized).find()) return ExpenseDraft.EvidenceKind.BANK;
-        return RECEIPT.matcher(normalized).find() ? ExpenseDraft.EvidenceKind.RECEIPT : null;
+        return RECEIPT.matcher(normalized).find() || (BILL.matcher(normalized).find() && SETTLED.matcher(normalized).find())
+                ? ExpenseDraft.EvidenceKind.RECEIPT : null;
     }
 
     public static String receiptMerchant(String text) {
@@ -66,7 +92,7 @@ public final class BankEmailEvidence {
             + "|(\\d{1,2}) (?:de )?([a-z]+) (?:de )?(\\d{4})|([a-z]+) (\\d{1,2}), (\\d{4}))";
     private static final Pattern BILLING_RANGE = Pattern.compile("(?m)^ *" + DAY + " *(?:[-\\u2013\\u2014]| to | al ) *" + DAY + " *$");
     private static final Pattern DATES = Pattern.compile(DAY
-            + "(?:[t, \\t-]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:[ \\t]*(am|pm))?"
+            + "(?:[t, \\t-]+(\\d{1,2}):(\\d{2})(?::(\\d{2}))?(?:\\h*([ap])\\.?\\h*m\\b\\.?)?"
             + "(?:[ \\t]*(?:gmt|utc)?(z|[+-]\\d{1,2}(?::?\\d{2})?))?)?(?![\\w:])");
     private static final Map<String, Integer> MONTHS = Map.ofEntries(
             Map.entry("ene", 1), Map.entry("jan", 1), Map.entry("feb", 2), Map.entry("fev", 2),
@@ -124,6 +150,8 @@ public final class BankEmailEvidence {
     }
 
     private static final Pattern RECEIPT_TOTAL = Pattern.compile("(?:^|\\n)total *:? *$");
+    private static final Pattern PAYMENT_TOTAL = label("monto total|importe total|total amount");
+    private static final Pattern COMPONENT = label("cargo fijo|mora|interes(?:es)? (?:por|de) mora|late fee|fixed fee");
     private static final Pattern NET = label("subtotal|total excluding tax|total sin impuestos");
     private static final Pattern TAX = label("(?:vat|tax|igv|iva|impuesto)(?: - [a-z ]{1,32})?(?: \\(\\d{1,2}(?:[.,]\\d+)?%\\))?");
 
@@ -135,6 +163,8 @@ public final class BankEmailEvidence {
         var totals = new LinkedHashSet<Money>();
         var net = new LinkedHashSet<Money>();
         var taxes = new LinkedHashSet<Money>();
+        var paymentTotals = new LinkedHashSet<Money>();
+        var components = new java.util.ArrayList<Money>();
         var amounts = MONEY.matcher(text);
         while (amounts.find()) {
             String field = prefix(text, amounts.start());
@@ -143,6 +173,11 @@ public final class BankEmailEvidence {
             String literal = amounts.group(2) != null ? amounts.group(2) : amounts.group(3);
             String code = amounts.group(1) != null ? amounts.group(1) : amounts.group(4);
             var value = new Money(decimal(literal), currency(code));
+            if (!receipt && PAYMENT_TOTAL.matcher(label).find()) paymentTotals.add(value);
+            if (!receipt && COMPONENT.matcher(label).find()) {
+                components.add(value);
+                continue;
+            }
             if (receipt) {
                 if (RECEIPT_TOTAL.matcher(field).find()) totals.add(value);
                 if (NET.matcher(label).find()) net.add(value);
@@ -153,6 +188,18 @@ public final class BankEmailEvidence {
             else if (OPERATION.matcher(label).find()) operationAmounts.add(value);
             else unlabelled.add(value);
             primary.add(value);
+        }
+        // A fee is not a separate payment. Require the same currency and an exact breakdown.
+        if (!components.isEmpty()) {
+            Money total = valid(unique(paymentTotals));
+            Money base = valid(unique(operationAmounts));
+            if (total == null || base == null || !total.currency().equals(base.currency())
+                    || components.stream().anyMatch(c -> c.amount() == null || !total.currency().equals(c.currency()))
+                    || components.stream().map(Money::amount).reduce(base.amount(), BigDecimal::add)
+                            .compareTo(total.amount()) != 0
+                    || primary.stream().anyMatch(v -> !v.equals(base) && !v.equals(total))
+                    || debits.stream().anyMatch(v -> !v.equals(total))) return new Amounts(null, null, null);
+            return new Amounts(total, null, null);
         }
         Money debit = valid(unique(debits.isEmpty() ? primary : debits));
         if (receipt && debit == null) {
@@ -253,7 +300,7 @@ public final class BankEmailEvidence {
         String meridiem = match.group(16);
         if (meridiem != null) {
             if (hours < 1 || hours > 12) throw new DateTimeException("Invalid 12-hour clock");
-            hours = hours % 12 + ("pm".equals(meridiem) ? 12 : 0);
+            hours = hours % 12 + ("p".equals(meridiem) ? 12 : 0);
         }
         return LocalDateTime.of(day, LocalTime.of(hours, number(match, 14),
                 match.group(15) == null ? 0 : number(match, 15)));

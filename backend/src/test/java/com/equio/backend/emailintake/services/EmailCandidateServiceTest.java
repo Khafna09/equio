@@ -16,6 +16,67 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class EmailCandidateServiceTest {
+    private static final String SERVICE = "Fwd: Constancia de pago de servicio - Banca movil";
+    private static final String PAYMENT = """
+            Empresa: Servicios
+            Servicio: Recibo soles
+            Fecha y hora: Jueves, 03 Diciembre 2026 - 01:36 P. M.
+            Monto total: S/ 57.20
+            Importe: S/ 57.20
+            Cargo fijo: S/ 0.00
+            Mora: S/ 0.00
+            Fecha de vencimiento: 27/11/2026
+            """;
+
+    @Test
+    void bankConfirmationIsNotASecondMerchantReceipt() {
+        var draft = capture(SERVICE, PAYMENT, null);
+        assertEquals(ExpenseDraft.EvidenceKind.BANK, draft.evidenceKind());
+        assertEquals(new BigDecimal("57.20"), draft.amount());
+        assertEquals("PEN", draft.currency());
+        assertEquals(LocalDateTime.of(2026, 12, 3, 13, 36), draft.occurredAt());
+    }
+
+    @Test
+    void reconcilesServiceComponentsAcrossHtmlCells() {
+        var draft = capture(SERVICE, null, "<table><tr><td>Fecha y hora:</td><td>03/12/2026 - 01:37 p.m.</td></tr>"
+                + "<tr><td>Monto total:</td><td>S/ 173.50</td></tr><tr><td>Importe:</td><td>S/ 172</td></tr>"
+                + "<tr><td>Cargo fijo:</td><td>S/ 1.50</td></tr></table>");
+        assertEquals(new BigDecimal("173.50"), draft.amount());
+        assertEquals(LocalDateTime.of(2026, 12, 3, 13, 37), draft.occurredAt());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Mora: USD 0", "Cargo fijo: S/ 1", "Monto total: S/ 60", "Otra compra: S/ 12"})
+    void rejectsUnreconciledBreakdowns(String extra) {
+        assertNull(capture(SERVICE, PAYMENT + extra, null).amount());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Factura pendiente", "Recibo por pagar", "Invoice unpaid", "Factura con vencimiento", "Bill payment reminder"})
+    void pendingBillsAreNotPayments(String title) {
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, title, "Importe: PEN 22\n03/12/2026", null));
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void paidInvoiceIsAReceipt() {
+        var draft = capture("Invoice", "Amount paid: USD 22\nPaid on 2026-12-03 12:00 a. m.\nDue date: 2026-12-05", null);
+        assertEquals(ExpenseDraft.EvidenceKind.RECEIPT, draft.evidenceKind());
+        assertEquals(LocalDateTime.of(2026, 12, 3, 0, 0), draft.occurredAt());
+    }
+
+    @Test
+    void noonAndOffset() {
+        var draft = capture(SERVICE, PAYMENT.replace("01:36 P. M.", "12:36 p. m. GMT-05:00"), null);
+        assertEquals(LocalDateTime.of(2026, 12, 3, 12, 36), draft.occurredAt());
+        assertEquals("-05:00", draft.originalTimeOffset());
+    }
+
+    @Test
+    void rejectsInvalidMeridiem() {
+        assertNull(capture(SERVICE, PAYMENT.replace("01:36", "13:36"), null).occurredAt());
+    }
     private static final String ITEMIZED = """
             ---------- Forwarded message ----------
             From: Example Seller

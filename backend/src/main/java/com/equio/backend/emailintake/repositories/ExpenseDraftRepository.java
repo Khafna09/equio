@@ -45,6 +45,25 @@ public class ExpenseDraftRepository {
                 .param(draft.dollarAmountHint()).update() == 1;
     }
 
+    // Reprocessing the same delivery may complete missing evidence, never user edits or decisions.
+    public void completeUntouchedBankDraft(long userId, String fingerprint, ExpenseDraft draft) {
+        jdbc.sql("""
+                UPDATE email_expense_drafts SET amount = ?, currency = ?, occurred_at = ?,
+                    original_time_offset = ?, evidence_kind = 'BANK', review_reason = ?, version = version + 1
+                WHERE user_id = ? AND delivery_fingerprint = ? AND status = 'PENDING' AND version = 0
+                  AND movement_id IS NULL AND category_id IS NULL AND review_reason = 'INCOMPLETE'
+                  AND amount IS NULL AND currency IS NULL AND dollar_amount_hint IS NULL
+                  AND original_amount IS NULL AND original_currency IS NULL AND exchange_rate IS NULL
+                  AND description = ? AND operation_date = ?
+                  AND (original_time_offset IS NULL OR original_time_offset = ?)
+                  AND (occurred_at IS NULL OR occurred_at IN (?, ?, ?))
+                """).param(draft.amount()).param(draft.currency()).param(draft.occurredAt())
+                .param(draft.originalTimeOffset()).param(draft.reviewReason().name()).param(userId).param(fingerprint)
+                .param(draft.description()).param(draft.operationDate()).param(draft.originalTimeOffset())
+                .param(draft.occurredAt()).param(draft.occurredAt().minusHours(12)).param(draft.occurredAt().plusHours(12))
+                .update();
+    }
+
     public void storeReplayedHint(long userId, String fingerprint, ExpenseDraft draft) {
         jdbc.sql("""
                 UPDATE email_expense_drafts SET dollar_amount_hint = ?, version = version + 1

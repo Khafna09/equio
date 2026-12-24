@@ -68,6 +68,13 @@ public class ExpenseDraftService {
         guard.lock(userId);
         rls.setUserId(userId);
         boolean created = drafts.insertIfNew(userId, fingerprint, draft);
+        if (!created && draft.evidenceKind() == ExpenseDraft.EvidenceKind.BANK
+                && draft.amount() != null && draft.currency() != null && draft.occurredAt() != null
+                && draft.originalAmount() == null && draft.description() != null
+                && (draft.reviewReason() == ExpenseDraft.ReviewReason.AMBIGUOUS
+                    || draft.reviewReason() == ExpenseDraft.ReviewReason.UNVERIFIED_SOURCE)) {
+            drafts.completeUntouchedBankDraft(userId, fingerprint, draft);
+        }
         if (!created && draft.dollarAmountHint() != null && draft.description() != null && draft.operationDate() != null) {
             drafts.storeReplayedHint(userId, fingerprint, draft);
         }

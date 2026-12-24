@@ -27,7 +27,7 @@ public class EmailCandidateService {
             + "|recepcion de (?:yapeo|plin)|recibiste (?:un )?(?:yapeo|plin)|te yapearon)\\b");
     private static final Pattern REFUND = Pattern.compile("\\b(?:devolucion|reembolso|refund|reversion|estorno|anulacion)\\b");
     private static final Pattern PURPOSE = Pattern.compile("\\b(?:transferencia|plin|yape(?:o)?)\\b");
-    private static final Pattern FINANCIAL = Pattern.compile("\\b(?:compra|consumo|transaccion|recibo|factura|receipt|purchase|card payment|cargo|debitado|comision)\\b");
+    private static final Pattern FINANCIAL = Pattern.compile("\\b(?:compra|consumo|transaccion|recibo|factura|receipt|purchase|card payment|cargo|debitado|comision|invoice)\\b");
     private static final Pattern CONSUMPTION = Pattern.compile("\\bconsumo (?:(?:con|de) (?:tu |la )?)?tarjeta\\b");
     private static final Pattern COMPLETED_PURCHASE = Pattern.compile(
             "\\b(?:realizaste (?:un consumo|una compra)|(?:tu |la )?compra (?:fue )?(?:aprobada|completada)"
@@ -64,10 +64,11 @@ public class EmailCandidateService {
         if (text == null || (subject != null && subject.length() > 512)) return Result.NEEDS_REVIEW;
         String statusBody = withoutConditionalDeclines(body);
         String statusText = normalizedSubject + "\n" + statusBody;
-        if (NOT_EXPENSE.matcher(statusText).find()) return Result.IGNORED;
+        if (NOT_EXPENSE.matcher(statusText).find() || BankEmailEvidence.pendingBill(statusText)) return Result.IGNORED;
         boolean refund = REFUND.matcher(statusText).find();
         boolean purpose = PURPOSE.matcher(normalized).find();
-        if (!refund && !purpose && !FINANCIAL.matcher(normalized).find()) return Result.IGNORED;
+        boolean bankService = BankEmailEvidence.bankServicePayment(statusText);
+        if (!refund && !purpose && !bankService && !FINANCIAL.matcher(normalized).find()) return Result.IGNORED;
 
         var result = triage.decide(subject, statusBody, ignored -> new ModelUnavailable());
         if (result.outcome() == Outcome.IGNORE) return Result.IGNORED;
