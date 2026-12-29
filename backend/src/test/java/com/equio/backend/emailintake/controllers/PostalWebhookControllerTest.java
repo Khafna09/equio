@@ -1,6 +1,7 @@
 package com.equio.backend.emailintake.controllers;
 
 import com.equio.backend.emailintake.services.PostalDeliveryQueue;
+import com.equio.backend.emailintake.infrastructure.PostalInboxRoutes;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -17,15 +18,19 @@ import static org.mockito.Mockito.*;
 class PostalWebhookControllerTest {
     private static final UUID INBOX = UUID.randomUUID();
     private static final UUID EMAIL = UUID.randomUUID();
+    private static final UUID OTHER = UUID.randomUUID();
     private static final byte[] KEY = new byte[32];
     private final PostalDeliveryQueue queue = mock(PostalDeliveryQueue.class);
     private final PostalWebhookController controller = new PostalWebhookController(queue, JsonMapper.builder().build(),
-            "whsec_" + Base64.getEncoder().encodeToString(KEY), INBOX, 9L);
+            "whsec_" + Base64.getEncoder().encodeToString(KEY),
+            new PostalInboxRoutes(INBOX + ",9,fixture@example.com;" + OTHER + ",10,other@example.com", "", 0, ""));
 
     @Test
     void acceptsValidNotificationForConfiguredInbox() throws Exception {
         assertEquals(202, send(INBOX, true));
+        assertEquals(202, send(OTHER, true));
         verify(queue).enqueue(9L, INBOX, EMAIL);
+        verify(queue).enqueue(10L, OTHER, EMAIL);
     }
 
     @Test

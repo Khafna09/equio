@@ -9,6 +9,7 @@ import { useProfile } from '../../hooks/useProfile';
 import { AnimatedThemeToggler } from '../../components/ui/animated-theme-toggler';
 import { CategoriesManager } from '../categories/CategoriesManager';
 import { Save, User, LayoutGrid } from 'lucide-react';
+import { EmailCaptureSettings } from './EmailCaptureSettings';
 import { useI18n } from '../../i18n/i18nContextValue';
 import type { ProfileRequest, ProfileResponse } from '../../api/profile.api';
 import { getApiErrorMessage } from '../../utils/apiError';
@@ -297,6 +298,7 @@ function SettingsPageContent({ profile, updateProfile }: SettingsPageContentProp
                 </div>
               </div>
           </Card>
+                  {import.meta.env.VITE_EMAIL_DRAFTS_ENABLED === 'true' && <EmailCaptureSettings />}
         </TabsContent>
 
         <TabsContent value="categories">

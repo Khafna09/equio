@@ -1,7 +1,10 @@
 package com.equio.backend.emailintake.services;
 
 import com.equio.backend.emailintake.domain.ExpenseDraft;
+import com.equio.backend.emailintake.domain.EmailDuplicateEvidence;
+import com.equio.backend.emailintake.domain.EmailDuplicateEvidence.Kind;
 import com.equio.backend.emailintake.domain.ExpenseDraft.Status;
+import com.equio.backend.emailintake.domain.ExpenseDraft.ReviewReason;
 import com.equio.backend.emailintake.repositories.ExpenseDraftRepository;
 import com.equio.backend.shared.exceptions.BusinessConflictException;
 import com.equio.backend.shared.exceptions.ResourceNotFoundException;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
@@ -60,7 +64,91 @@ public class ExpenseDraftService {
     }
 
     @Transactional
+    public boolean recordReview(long userId, String fingerprint, ExpenseDraft draft) {
+        guard.lock(userId);
+        rls.setUserId(userId);
+        boolean created = drafts.insertIfNew(userId, fingerprint, draft);
+        if (!created && draft.evidenceKind() == ExpenseDraft.EvidenceKind.BANK
+                && draft.amount() != null && draft.currency() != null && draft.occurredAt() != null
+                && draft.originalAmount() == null && draft.description() != null
+                && (draft.reviewReason() == ExpenseDraft.ReviewReason.AMBIGUOUS
+                    || draft.reviewReason() == ExpenseDraft.ReviewReason.UNVERIFIED_SOURCE)) {
+            drafts.completeUntouchedBankDraft(userId, fingerprint, draft);
+        }
+        if (!created && draft.dollarAmountHint() != null && draft.description() != null && draft.operationDate() != null) {
+            drafts.storeReplayedHint(userId, fingerprint, draft);
+        }
+        return created;
+    }
+
+    @Transactional(readOnly = true)
+    public List<ExpenseDraft> page(long userId, int size, long offset) {
+        rls.setUserId(userId);
+        return drafts.findPending(userId, size, offset);
+    }
+
+    public record RelatedDraft(UUID id, String description, LocalDateTime occurredAt) {}
+    public record TentativeDraft(UUID id, String description, LocalDateTime occurredAt,
+                                 BigDecimal amount, String currency, BigDecimal dollarAmountHint) {}
+    public record ReviewDetail(ExpenseDraft draft, String profileCurrency,
+                               List<ExpenseDraftRepository.PossibleMatch> matches, List<RelatedDraft> relatedDrafts,
+                               TentativeDraft tentativeRelatedDraft) {}
+
+    private TentativeDraft tentative(long userId, ExpenseDraft draft, List<ExpenseDraft> candidates) {
+        if (candidates.size() > ExpenseDraftRepository.COMPARISON_LIMIT) return null;
+        var plausible = candidates.stream().filter(other -> EmailDuplicateEvidence.compare(draft, other) != Kind.NONE)
+                .limit(2).toList();
+        if (plausible.size() != 1) return null;
+        var other = plausible.getFirst();
+        if (EmailDuplicateEvidence.compare(draft, other) != Kind.TENTATIVE) return null;
+
+        // The same receipt must not also be a plausible match for a second bank notification (or vice versa).
+        var reverse = drafts.counterparts(userId, other);
+        if (reverse.size() > ExpenseDraftRepository.COMPARISON_LIMIT) return null;
+        var choices = reverse.stream().filter(row -> EmailDuplicateEvidence.compare(other, row) != Kind.NONE)
+                .limit(2).toList();
+        return choices.size() == 1 && choices.getFirst().id().equals(draft.id())
+                ? new TentativeDraft(other.id(), other.description(), other.occurredAt(),
+                        other.amount(), other.currency(), other.dollarAmountHint()) : null;
+    }
+
+    @Transactional(readOnly = true)
+    public ReviewDetail detail(long userId, UUID id, BigDecimal amount, LocalDate day) {
+        rls.setUserId(userId);
+        var draft = requireDraft(userId, id);
+        var currency = preferences.findPreferences(userId).currency();
+        var candidates = EmailDuplicateEvidence.eligible(draft) ? drafts.counterparts(userId, draft) : List.<ExpenseDraft>of();
+        var related = candidates.stream().filter(other -> EmailDuplicateEvidence.compare(draft, other) == Kind.EXACT_FIELDS)
+                .limit(5).map(other -> new RelatedDraft(other.id(), other.description(), other.occurredAt())).toList();
+        return new ReviewDetail(draft, currency, amount != null && day != null
+                ? matches(userId, amount, day)
+                : currency.equals(draft.currency()) ? matches(userId, draft.amount(), draft.operationDate()) : List.of(),
+                related, tentative(userId, draft, candidates));
+    }
+
+    @Transactional
+    public ExpenseDraft edit(long userId, UUID id, long version, BigDecimal amount, String currency,
+                             String description, LocalDateTime time, LocalDate day, Long categoryId) {
+        guard.lock(userId);
+        rls.setUserId(userId);
+        requirePending(requireDraft(userId, id));
+        requireCategory(userId, categoryId);
+        if (!drafts.savePending(userId, id, version, amount, currency, description, time,
+                time == null ? day : time.toLocalDate(), categoryId)) {
+            throw conflict("DRAFT_VERSION_CONFLICT");
+        }
+        return requireDraft(userId, id);
+    }
+
+    @Transactional
     public long approve(long userId, UUID id, BigDecimal amount, String description, LocalDateTime occurredAt, Long categoryId) {
+        return approve(userId, id, amount, null, description, occurredAt, categoryId, null, false, List.of());
+    }
+
+    @Transactional
+    public long approve(long userId, UUID id, BigDecimal amount, String currency, String description,
+                        LocalDateTime occurredAt, Long categoryId, Long version, boolean confirmedExpense,
+                        List<Long> reviewedMatchIds) {
         guard.lock(userId);
         rls.setUserId(userId);
         var draft = requireDraft(userId, id);
@@ -68,10 +156,24 @@ public class ExpenseDraftService {
             return draft.movementId();
         }
         requirePending(draft);
-        if (!draft.currency().equals(preferences.findPreferences(userId).currency())) {
+        if (version != null && draft.version() != version) throw conflict("DRAFT_VERSION_CONFLICT");
+        if (draft.reviewReason() == ReviewReason.REFUND || draft.reviewReason() == ReviewReason.CARD_PAYMENT) {
+            throw conflict("DRAFT_NOT_EXPENSE");
+        }
+        if (draft.reviewReason() != null && !confirmedExpense) throw conflict("DRAFT_EXPENSE_CONFIRMATION_REQUIRED");
+        if (!preferences.findPreferences(userId).currency().equals(currency == null ? draft.currency() : currency)) {
             throw new BusinessConflictException("DRAFT_CURRENCY_MISMATCH", "Draft currency must match the profile currency.");
         }
         var request = toValidatedMovement(amount, description, occurredAt, categoryId);
+        if (version != null) {
+            requireCategory(userId, categoryId);
+            if (!reviewedMatchIds.containsAll(matches(userId, amount, occurredAt.toLocalDate())
+                    .stream().map(ExpenseDraftRepository.PossibleMatch::id).toList())) {
+                throw conflict("DRAFT_POSSIBLE_DUPLICATE");
+            }
+            if (!drafts.savePending(userId, id, version, amount, currency, description,
+                    occurredAt, occurredAt.toLocalDate(), categoryId)) throw conflict("DRAFT_VERSION_CONFLICT");
+        }
         long movementId = movements.createMovement(userId, request).id();
         finish(userId, id, Status.APPROVED, movementId);
         return movementId;
@@ -79,6 +181,11 @@ public class ExpenseDraftService {
 
     @Transactional
     public void discard(long userId, UUID id) {
+        discard(userId, id, null);
+    }
+
+    @Transactional
+    public void discard(long userId, UUID id, Long version) {
         guard.lock(userId);
         rls.setUserId(userId);
         var draft = requireDraft(userId, id);
@@ -86,7 +193,34 @@ public class ExpenseDraftService {
             return;
         }
         requirePending(draft);
+        if (version != null && draft.version() != version) throw conflict("DRAFT_VERSION_CONFLICT");
         finish(userId, id, Status.DISCARDED, null);
+    }
+
+    private List<ExpenseDraftRepository.PossibleMatch> matches(long userId, BigDecimal amount, LocalDate day) {
+        return amount == null || day == null ? List.of() : drafts.findPossibleMatches(userId, amount, day);
+    }
+
+    @Transactional
+    public void link(long userId, UUID id, long version, long movementId) {
+        guard.lock(userId);
+        rls.setUserId(userId);
+        var draft = requireDraft(userId, id);
+        requirePending(draft);
+        if (draft.reviewReason() == ReviewReason.REFUND || draft.reviewReason() == ReviewReason.CARD_PAYMENT
+                || !preferences.findPreferences(userId).currency().equals(draft.currency())
+                || matches(userId, draft.amount(), draft.operationDate()).stream().noneMatch(m -> m.id() == movementId)) {
+            throw conflict("DRAFT_MATCH_CHANGED");
+        }
+        if (!drafts.linkPending(userId, id, version, movementId)) throw conflict("DRAFT_VERSION_CONFLICT");
+    }
+
+    private void requireCategory(long userId, Long categoryId) {
+        if (categoryId != null && !drafts.ownsCategory(userId, categoryId)) throw new ResourceNotFoundException("Category");
+    }
+
+    private static BusinessConflictException conflict(String code) {
+        return new BusinessConflictException(code, "The email draft requires review.");
     }
 
     private ExpenseDraft requireDraft(long userId, UUID id) {

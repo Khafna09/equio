@@ -33,10 +33,14 @@ public final class EmailTextTriage {
             return new Decision(Outcome.IGNORE, Reason.NON_EXPENSE);
         }
 
-        boolean confirmed = matches(CONFIRMED, text);
-        boolean purchase = matches(PURCHASE, text);
+        boolean service = BankEmailEvidence.bankServicePayment(text);
+        boolean unresolvedService = service && SERVICE_UNRESOLVED.matcher(text).find();
+        boolean completedService = service && !unresolvedService && !BankEmailEvidence.pendingBill(text)
+                && SERVICE_FIELDS.matcher(text).find();
+        boolean confirmed = matches(CONFIRMED, text) || completedService;
+        boolean purchase = matches(PURCHASE, text) || completedService;
         boolean amount = matches(MONEY, text);
-        boolean statusUnclear = matches(UNCERTAIN, text);
+        boolean statusUnclear = matches(UNCERTAIN, text) || unresolvedService;
         boolean negative = matches(NOT_COMPLETED, text);
         boolean cardPayment = matches(CARD_PAYMENT, text);
         boolean refund = matches(REFUND, text);
@@ -50,6 +54,12 @@ public final class EmailTextTriage {
                 "Merchant or purchase evidence: " + purchase + ". Currency and amount mentioned: " + amount
                         + ". Explicit completion wording: " + confirmed + ". Unclear status wording: " + statusUnclear + "."));
     }
+
+    private static final Pattern SERVICE_FIELDS = Pattern.compile(
+            "\\b(?:monto total|importe total|total (?:debitado|pagado)|amount paid|total amount)\\b");
+    private static final Pattern SERVICE_UNRESOLVED = Pattern.compile(
+            "\\b(?:programad[ao]|en proceso|por pagar|no (?:se )?(?:realizo|completo|proces(o|ado)|efectuo)"
+            + "|fallid[ao]|rechazad[ao]|cancelad[ao]|scheduled|failed|cancelled|canceled|not paid)\\b");
 
     private static boolean matches(Pattern pattern, String text) {
         return pattern.matcher(text).find();

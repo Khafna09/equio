@@ -1,4 +1,8 @@
 import { useState, useMemo, useRef, useEffect } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import apiClient from '../../api/apiClient';
+import { privateQueryKey } from '../../api/queryCache';
+import { useAuth } from '../../contexts/authContextValue';
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
 import { useMovementPages } from '../../hooks/useMovementPages';
@@ -94,7 +98,8 @@ function DraggableFilter({
 function getMovementDisplayInfo(
   mov: MovementResponse,
   formatTime: (date: Date) => string,
-  t: (key: string, params?: Record<string, string | number>) => string
+  t: (key: string, params?: Record<string, string | number>) => string,
+  imported: boolean
 ) {
   const note = mov.description?.trim() ?? '';
   const hasNote = note.length > 0;
@@ -123,7 +128,10 @@ function getMovementDisplayInfo(
   let tooltipTitle = '';
   let tooltipContent = '';
 
-  if (hasCategory) {
+  if (imported && hasNote) {
+    title = note;
+    subText = [timeStr, mov.categoryName].filter(Boolean).join(' · ');
+  } else if (hasCategory) {
     title = mov.categoryName!;
     if (hasNote) {
       subText = timeStr ? `${timeStr} | ${note}` : note;
@@ -175,6 +183,19 @@ function MovementList({
   const { formatTime } = useTimeFormat();
   const { t, language } = useI18n();
   const { movements, isLoading, error, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } = useMovementPages(filters);
+  const { user } = useAuth();
+  const provenance = useQueries({
+    queries: import.meta.env.VITE_EMAIL_DRAFTS_ENABLED === 'true' && user
+      ? Array.from({ length: Math.ceil(movements.length / 100) }, (_, page) => {
+        const ids = movements.slice(page * 100, page * 100 + 100).map(m => m.id).join(',');
+        return {
+          queryKey: privateQueryKey(user.id, ['email-provenance', ids]),
+          queryFn: async ({ signal }: { signal: AbortSignal }) => (await apiClient.get<number[]>(
+            '/expense-drafts/provenance', { signal, params: { ids } })).data,
+        };
+      }) : [],
+  });
+  const importedIds = new Set(provenance.flatMap(query => query.data ?? []));
 
   const groupedMovements = useMemo(() => {
     return movements.reduce<Record<string, MovementResponse[]>>((groups, mov) => {
@@ -239,7 +260,7 @@ function MovementList({
               </h4>
               <StaggeredEntry className="space-y-2">
                 {movs.map((mov) => {
-                  const display = getMovementDisplayInfo(mov, formatTime, t);
+                  const display = getMovementDisplayInfo(mov, formatTime, t, importedIds.has(mov.id));
 
                   const cardContent = (
                     <button
