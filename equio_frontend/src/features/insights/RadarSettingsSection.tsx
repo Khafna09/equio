@@ -13,7 +13,6 @@ import {
   useRadarPreferences,
 } from '../../hooks/useSpendingRadar';
 import { isSpendingRadarEnabled } from './radarFlag';
-import { RadarPreview } from './RadarPreview';
 import {
   detectBrowserTimezone,
   formatRadarLocalDate,
@@ -135,13 +134,6 @@ export function RadarSettingsSection() {
     void submitPatch({ clearMaxAmount: true }, 'radar.settings.limitCleared').then(() => {
       setMaxAmountDraft(null);
     });
-  };
-
-  const handleToggleJevConsent = () => {
-    void submitPatch(
-      { jevConsentEnabled: !preferences.jevConsentEnabled },
-      'radar.settings.saved',
-    );
   };
 
   const handleRestoreAction = async (action: () => Promise<unknown>, successKey: string) => {
@@ -334,37 +326,6 @@ export function RadarSettingsSection() {
           {t('radar.settings.maxAmountHint')}
         </p>
       </div>
-
-      {/* External semantic processing disclosure & consent */}
-      <div className="border-t border-neutral-100 dark:border-neutral-800 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <p className="text-sm font-medium text-neutral-900 dark:text-white">
-            {t('radar.settings.jevConsentTitle')}
-          </p>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">
-            {preferences.jevAvailable
-              ? t('radar.settings.jevConsentHint')
-              : t('radar.settings.jevLocalOnlyNotice')}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant={preferences.jevConsentEnabled ? 'primary' : 'outline'}
-          size="sm"
-          disabled={isUpdating || (!preferences.jevAvailable && !preferences.jevConsentEnabled)}
-          onClick={handleToggleJevConsent}
-          className="shrink-0"
-        >
-          {preferences.jevConsentEnabled
-            ? t('radar.settings.jevEnabledLabel')
-            : t(preferences.jevAvailable ? 'radar.settings.jevAllow' : 'radar.settings.jevLocalModeLabel')}
-        </Button>
-      </div>
-
-      {import.meta.env.DEV && import.meta.env.VITE_RADAR_LOCAL_PREVIEW === 'true'
-        && preferences.frequency !== 'DISABLED' && (
-        <RadarPreview key={preferences.version} canUseJev={preferences.jevAvailable && preferences.jevConsentEnabled} />
-      )}
 
       {/* Reversible preferences: Muted, Necessary, Exclusions */}
       {(mutedList.length > 0 || necessaryList.length > 0 || exclusionsList.length > 0) && (

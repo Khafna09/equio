@@ -16,8 +16,6 @@ export interface RadarPreferencesResponse {
   maxAmount: number | null;
   maxAmountCurrency: string | null;
   limitCurrencyMismatch: boolean;
-  jevAvailable: boolean;
-  jevConsentEnabled: boolean;
   nextRunAt: string | null;
   nextLogicalDate: string | null;
   version: number;
@@ -29,7 +27,6 @@ export interface UpdateRadarPreferencesRequest {
   maxAmount?: number;
   maxAmountCurrency?: string;
   clearMaxAmount?: boolean;
-  jevConsentEnabled?: boolean;
   expectedVersion?: number;
 }
 
