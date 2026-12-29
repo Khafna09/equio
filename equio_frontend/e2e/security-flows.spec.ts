@@ -82,11 +82,18 @@ test('email pilot shows a draft and preserves its fields on approval', async ({ 
     amount: 42.75,
     currency: 'PEN',
     occurredAt: '2025-01-10T10:30:00',
+    operationDate: '2025-01-10',
+    version: 0,
+    categoryId: null,
+    reviewReason: null,
+    status: 'PENDING',
     description: 'Correo de prueba',
   };
   let approved = false;
   await page.route('**/expense-drafts/review-count', (route) => route.fulfill({ json: { count: 1 } }));
-  await page.route('**/expense-drafts', (route) => route.fulfill({ json: approved ? [] : [draft] }));
+  await page.route(/\/expense-drafts(?:\?.*)?$/, (route) => route.fulfill({ json: approved ? [] : [draft] }));
+  await page.route(new RegExp(`/expense-drafts/${draft.id}(?:\\?.*)?$`), (route) =>
+    route.fulfill({ json: { draft, profileCurrency: 'PEN', matches: [] } }));
   await page.route(`**/expense-drafts/${draft.id}/approve`, async (route) => {
     approved = true;
     await route.fulfill({ json: { movementId: 1 } });
@@ -96,10 +103,14 @@ test('email pilot shows a draft and preserves its fields on approval', async ({ 
   await page.getByRole('button', { name: 'Borradores de correo' }).click();
   await expect(page.getByText(draft.description)).toBeVisible();
   await expect(page.getByText('Correos que requieren revisión: 1')).toBeVisible();
+  await page.getByRole('button', { name: 'Revisar', exact: true }).click();
+  await expect(page.getByLabel('Nombre del movimiento')).toHaveValue(draft.description);
   const approval = page.waitForRequest((request) => request.url().endsWith(`/${draft.id}/approve`));
   await page.getByRole('button', { name: 'Aprobar', exact: true }).click();
   expect((await approval).postDataJSON()).toEqual({
-    amount: draft.amount, date: draft.occurredAt, description: draft.description,
+    amount: String(draft.amount), date: draft.occurredAt, description: draft.description,
+    currency: draft.currency, categoryId: null, operationDate: draft.operationDate,
+    version: draft.version, confirmedExpense: false, reviewedMatchIds: [],
   });
   await expect(page.getByText('No hay borradores pendientes.')).toBeVisible();
 });
