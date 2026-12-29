@@ -19,8 +19,13 @@ public class EmailCandidateService {
     private final EmailTextTriage triage = new EmailTextTriage();
     private final BankEmailEvidence bankEvidence = new BankEmailEvidence();
     private static final Pattern SECURITY = Pattern.compile("\\b(?:codigo de (?:seguridad|verificacion|confirmacion|validacion)|clave (?:dinamica|temporal)|otp|one.time (?:password|code)|verification code|forwarding confirmation|confirmacion de reenvio)\\b");
+    private static final Pattern HOLD = Pattern.compile("\\b(?:temporary[ -]?(?:hold|auth(?:orization)?)|pre-?autori[zs]a(?:cion|tion)|retencion temporal)\\b");
+    private static final Pattern RETURNED = Pattern.compile(
+            "\\b(?:se (?:ha devuelto|devolvio|reembolso) el (?:monto|importe|dinero)|realizamos (?:una devolucion|un reembolso)"
+            + "|(?:devolucion|reversion) (?:realizada|procesada|abonada)|reembolso (?:completado|abonado|procesado)"
+            + "|refund (?:completed|processed|issued)|was refunded)\\b");
     private static final Pattern NOT_EXPENSE = Pattern.compile(
-            "\\b(?:temporary (?:hold|auth)|preautorizacion|retencion temporal|(?:compra|transaccion|operacion) (?:fue )?rechazada"
+            "\\b(?:(?:compra|transaccion|operacion) (?:fue )?rechazada"
             + "|se rechazo (?:tu |la )?compra|pago (?:declinado|rechazado)|(?:purchase|transaction|payment) (?:was )?(?:declined|rejected)"
             + "|retiro|pago pendiente|proximo vencimiento|publicidad|newsletter"
             + "|transferencia (?:entre|a) (?:(?:mis|tus) cuentas|cuentas propias)"
@@ -65,12 +70,17 @@ public class EmailCandidateService {
         String statusBody = withoutConditionalDeclines(body);
         String statusText = normalizedSubject + "\n" + statusBody;
         if (NOT_EXPENSE.matcher(statusText).find() || BankEmailEvidence.pendingBill(statusText)) return Result.IGNORED;
-        boolean refund = REFUND.matcher(statusText).find();
+        // A refunded authorization can still carry the original hold in its merchant name.
+        boolean returned = RETURNED.matcher(statusText).find();
+        if (HOLD.matcher(statusText).find() && !returned) return Result.IGNORED;
+        boolean refund = returned || REFUND.matcher(statusText).find();
         boolean purpose = PURPOSE.matcher(normalized).find();
         boolean bankService = BankEmailEvidence.bankServicePayment(statusText);
         if (!refund && !purpose && !bankService && !FINANCIAL.matcher(normalized).find()) return Result.IGNORED;
 
-        var result = triage.decide(subject, statusBody, ignored -> new ModelUnavailable());
+        // Triage also vetoes preauthorizations. Remove only that historical signal, not other vetoes.
+        var result = triage.decide(returned ? HOLD.matcher(normalizedSubject).replaceAll(" ") : subject,
+                returned ? HOLD.matcher(statusBody).replaceAll(" ") : statusBody, ignored -> new ModelUnavailable());
         if (result.outcome() == Outcome.IGNORE) return Result.IGNORED;
         var kind = refund || purpose || result.outcome() == Outcome.REFUND_REVIEW
                 || result.outcome() == Outcome.CARD_PAYMENT_REVIEW

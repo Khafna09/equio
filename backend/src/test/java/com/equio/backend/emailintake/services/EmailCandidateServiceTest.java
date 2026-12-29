@@ -31,6 +31,7 @@ class EmailCandidateServiceTest {
     @Test
     void bankConfirmationIsNotASecondMerchantReceipt() {
         var draft = capture(SERVICE, PAYMENT, null);
+        assertEquals(UNVERIFIED_SOURCE, draft.reviewReason());
         assertEquals(ExpenseDraft.EvidenceKind.BANK, draft.evidenceKind());
         assertEquals(new BigDecimal("57.20"), draft.amount());
         assertEquals("PEN", draft.currency());
@@ -76,6 +77,36 @@ class EmailCandidateServiceTest {
     @Test
     void rejectsInvalidMeridiem() {
         assertNull(capture(SERVICE, PAYMENT.replace("01:36", "13:36"), null).occurredAt());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Se ha devuelto el monto de", "Refund processed", "Devolucion abonada",
+            "Reembolso procesado por preautorizacion"})
+    void completedRefundWinsOverOriginalHoldDescriptor(String returned) {
+        var draft = capture("Aviso", returned + " PEN 4.50\nFecha y hora: 16/10/2025 04:32 PM\nEmpresa: SHOP *TEMPORARY HOLD", null);
+        assertEquals(REFUND, draft.reviewReason());
+        assertNull(draft.evidenceKind());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Compra aprobada", "Refund policy", "Devolucion pendiente",
+            "Refund processed verification code", "Refund processed pago rechazado"})
+    void holdAloneOrVetoDoesNotCreateDraft(String subject) {
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, subject,
+                "Empresa: SHOP *TEMPORARY HOLD\nImporte: PEN 4.50\n2026-12-04 13:00", null));
+        verifyNoInteractions(drafts);
+    }
+
+    @Test
+    void ignoresCompactAuthorizationDescriptor() {
+        assertEquals(IGNORED, candidate.processIncoming(1, KEY, "Consumo tarjeta",
+                "Empresa: STORE* TEMPORARYAUTH\nImporte: PEN 3.95\n2025-05-19 14:28", null));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Pago programado", "En proceso", "No se completó", "Pago por confirmar"})
+    void unresolvedServiceIsNotCompleted(String status) {
+        assertEquals(AMBIGUOUS, capture(SERVICE, PAYMENT.replace("Servicio: Recibo soles", status), null).reviewReason());
     }
     private static final String ITEMIZED = """
             ---------- Forwarded message ----------
