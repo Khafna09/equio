@@ -30,6 +30,13 @@ export const queryKeys = {
   profile: {
     root: ['profile'] as const,
   },
+  radar: {
+    root: ['radar'] as const,
+    preferences: ['radar', 'preferences'] as const,
+    notifications: ['radar', 'notifications'] as const,
+    detail: (id: string | null, page: number) => ['radar', 'detail', id, page] as const,
+    patternPreferences: ['radar', 'patternPreferences'] as const,
+  },
   savings: {
     root: ['savings'] as const,
     goals: ['savings', 'goals'] as const,
