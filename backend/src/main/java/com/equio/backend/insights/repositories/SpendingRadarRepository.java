@@ -12,9 +12,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -137,7 +135,7 @@ public class SpendingRadarRepository {
     public Optional<PreferencesRow> findPreferences(long userId) {
         return jdbc.sql("""
                 SELECT user_id, frequency, timezone, anchor_date, max_amount, max_amount_currency,
-                       jev_consent_enabled, jev_consent_updated_at, next_run_at, next_logical_date,
+                       next_run_at, next_logical_date,
                        last_evaluated_at, version
                 FROM radar_preferences
                 WHERE user_id = ?
@@ -151,9 +149,9 @@ public class SpendingRadarRepository {
         jdbc.sql("""
                 INSERT INTO radar_preferences (
                     user_id, frequency, timezone, anchor_date, max_amount, max_amount_currency,
-                    jev_consent_enabled, jev_consent_updated_at, next_run_at, next_logical_date,
+                    next_run_at, next_logical_date,
                     last_evaluated_at, version, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
                 """)
                 .param(row.userId())
                 .param(row.frequency().name())
@@ -161,8 +159,6 @@ public class SpendingRadarRepository {
                 .param(row.anchorDate())
                 .param(row.maxAmount())
                 .param(row.maxAmountCurrency())
-                .param(row.jevConsentEnabled())
-                .param(toTimestamp(row.jevConsentUpdatedAt()))
                 .param(toTimestamp(row.nextRunAt()))
                 .param(row.nextLogicalDate())
                 .param(toTimestamp(row.lastEvaluatedAt()))
@@ -180,8 +176,6 @@ public class SpendingRadarRepository {
                     anchor_date = ?,
                     max_amount = ?,
                     max_amount_currency = ?,
-                    jev_consent_enabled = ?,
-                    jev_consent_updated_at = ?,
                     next_run_at = ?,
                     next_logical_date = ?,
                     last_evaluated_at = ?,
@@ -194,8 +188,6 @@ public class SpendingRadarRepository {
                 .param(row.anchorDate())
                 .param(row.maxAmount())
                 .param(row.maxAmountCurrency())
-                .param(row.jevConsentEnabled())
-                .param(toTimestamp(row.jevConsentUpdatedAt()))
                 .param(toTimestamp(row.nextRunAt()))
                 .param(row.nextLogicalDate())
                 .param(toTimestamp(row.lastEvaluatedAt()))
@@ -412,93 +404,6 @@ public class SpendingRadarRepository {
                 .param(patternId)
                 .param(memberId)
                 .update() > 0;
-    }
-
-    // --- Semantic Decision Cache (FORCE RLS) ---
-
-    public Map<String, CachedSemanticDecision> findAllActiveSemanticDecisions(long userId, Instant now) {
-        List<CachedSemanticDecision> rows = jdbc.sql("""
-                SELECT decision_fingerprint, normalizer_version, model_name, prompt_version,
-                       decision, accepted_for_merge, shadow_only, expires_at, chosen_probability, runner_up_probability, confidence
-                FROM radar_semantic_decisions
-                WHERE user_id = ? AND expires_at > ? AND confidence IS NOT NULL
-                """)
-                .param(userId)
-                .param(Timestamp.from(now))
-                .query((rs, i) -> new CachedSemanticDecision(
-                        rs.getString("decision_fingerprint"),
-                        rs.getString("normalizer_version"),
-                        rs.getString("model_name"),
-                        rs.getString("prompt_version"),
-                        RadarTypes.SemanticLabel.valueOf(rs.getString("decision")),
-                        rs.getDouble("chosen_probability"),
-                        rs.getDouble("runner_up_probability"),
-                        rs.getDouble("confidence"),
-                        rs.getBoolean("accepted_for_merge"),
-                        rs.getBoolean("shadow_only"),
-                        rs.getTimestamp("expires_at").toInstant()))
-                .list();
-        Map<String, CachedSemanticDecision> map = new HashMap<>();
-        for (CachedSemanticDecision d : rows) {
-            map.put(d.fingerprint(), d);
-        }
-        return map;
-    }
-
-    public void upsertSemanticDecision(
-            long userId,
-            String fingerprint,
-            String normalizerVersion,
-            String modelName,
-            String promptVersion,
-            RadarTypes.SemanticLabel decision,
-            double chosenProbability,
-            double runnerUpProbability,
-            double confidence,
-            boolean acceptedForMerge,
-            boolean shadowOnly,
-            Instant expiresAt,
-            Instant now
-    ) {
-        jdbc.sql("""
-                INSERT INTO radar_semantic_decisions (
-                    user_id, decision_fingerprint, normalizer_version, model_name, prompt_version,
-                    decision, chosen_probability, runner_up_probability, confidence,
-                    accepted_for_merge, shadow_only, expires_at, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (user_id, decision_fingerprint) DO UPDATE SET
-                    normalizer_version = EXCLUDED.normalizer_version,
-                    model_name = EXCLUDED.model_name,
-                    prompt_version = EXCLUDED.prompt_version,
-                    decision = EXCLUDED.decision,
-                    chosen_probability = EXCLUDED.chosen_probability,
-                    runner_up_probability = EXCLUDED.runner_up_probability,
-                    confidence = EXCLUDED.confidence,
-                    accepted_for_merge = EXCLUDED.accepted_for_merge,
-                    shadow_only = EXCLUDED.shadow_only,
-                    expires_at = EXCLUDED.expires_at,
-                    created_at = EXCLUDED.created_at
-                """)
-                .param(userId)
-                .param(fingerprint)
-                .param(normalizerVersion)
-                .param(modelName)
-                .param(promptVersion)
-                .param(decision.name())
-                .param(chosenProbability)
-                .param(runnerUpProbability)
-                .param(confidence)
-                .param(acceptedForMerge)
-                .param(shadowOnly)
-                .param(Timestamp.from(expiresAt))
-                .param(Timestamp.from(now))
-                .update();
-    }
-
-    public void clearUserSemanticDecisions(long userId) {
-        jdbc.sql("DELETE FROM radar_semantic_decisions WHERE user_id = ?")
-                .param(userId)
-                .update();
     }
 
     // --- Evaluations & Notifications (FORCE RLS) ---
@@ -876,85 +781,6 @@ public class SpendingRadarRepository {
                 .update();
     }
 
-    // --- Concurrent-safe Token Quota Reservation ---
-
-    public boolean tryReserveTokens(
-            long userId,
-            String usageMonth,
-            int estimatedTokens,
-            long userMonthlyBudget,
-            long globalMonthlyBudget,
-            Instant now
-    ) {
-        if (estimatedTokens <= 0) {
-            return true;
-        }
-        Timestamp ts = Timestamp.from(now);
-        jdbc.sql("""
-                INSERT INTO radar_user_quota (user_id, usage_month, reserved_tokens, billed_tokens, updated_at)
-                VALUES (?, ?, 0, NULL, ?)
-                ON CONFLICT (user_id, usage_month) DO NOTHING
-                """).param(userId).param(usageMonth).param(ts).update();
-        jdbc.sql("""
-                INSERT INTO radar_global_quota (usage_month, reserved_tokens, billed_tokens, updated_at)
-                VALUES (?, 0, NULL, ?)
-                ON CONFLICT (usage_month) DO NOTHING
-                """).param(usageMonth).param(ts).update();
-
-        int userUpdated = jdbc.sql("""
-                UPDATE radar_user_quota
-                SET reserved_tokens = GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?, updated_at = ?
-                WHERE user_id = ? AND usage_month = ? AND (GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?) <= ?
-                """)
-                .param(estimatedTokens).param(ts)
-                .param(userId).param(usageMonth)
-                .param(estimatedTokens).param(userMonthlyBudget)
-                .update();
-        if (userUpdated != 1) {
-            return false;
-        }
-
-        int globalUpdated = jdbc.sql("""
-                UPDATE radar_global_quota
-                SET reserved_tokens = GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?, updated_at = ?
-                WHERE usage_month = ? AND (GREATEST(reserved_tokens, COALESCE(billed_tokens, 0)) + ?) <= ?
-                """)
-                .param(estimatedTokens).param(ts)
-                .param(usageMonth)
-                .param(estimatedTokens).param(globalMonthlyBudget)
-                .update();
-        if (globalUpdated != 1) {
-            // Roll back user reservation within current TX
-            jdbc.sql("""
-                    UPDATE radar_user_quota
-                    SET reserved_tokens = GREATEST(reserved_tokens - ?, 0), updated_at = ?
-                    WHERE user_id = ? AND usage_month = ?
-                    """)
-                    .param(estimatedTokens).param(ts).param(userId).param(usageMonth).update();
-            return false;
-        }
-        return true;
-    }
-
-    public void recordBilledTokens(long userId, String usageMonth, int billedTokens, int reserved, Instant now) {
-        if (billedTokens <= 0) {
-            return;
-        }
-        // Account for this batch only: other reservations may still be in flight.
-        int overage = Math.max(0, billedTokens - reserved);
-        Timestamp ts = Timestamp.from(now);
-        jdbc.sql("""
-                UPDATE radar_user_quota
-                SET billed_tokens = COALESCE(billed_tokens, 0) + ?, reserved_tokens = reserved_tokens + ?, updated_at = ?
-                WHERE user_id = ? AND usage_month = ?
-                """).param(billedTokens).param(overage).param(ts).param(userId).param(usageMonth).update();
-        jdbc.sql("""
-                UPDATE radar_global_quota
-                SET billed_tokens = COALESCE(billed_tokens, 0) + ?, reserved_tokens = reserved_tokens + ?, updated_at = ?
-                WHERE usage_month = ?
-                """).param(billedTokens).param(overage).param(ts).param(usageMonth).update();
-    }
-
     // --- Row mappers ---
 
     private static PreferencesRow mapPreferences(ResultSet rs, int index) throws SQLException {
@@ -965,8 +791,6 @@ public class SpendingRadarRepository {
                 rs.getObject("anchor_date", LocalDate.class),
                 rs.getBigDecimal("max_amount"),
                 rs.getString("max_amount_currency"),
-                rs.getBoolean("jev_consent_enabled"),
-                toInstant(rs.getTimestamp("jev_consent_updated_at")),
                 toInstant(rs.getTimestamp("next_run_at")),
                 rs.getObject("next_logical_date", LocalDate.class),
                 toInstant(rs.getTimestamp("last_evaluated_at")),
@@ -1056,8 +880,6 @@ public class SpendingRadarRepository {
             LocalDate anchorDate,
             BigDecimal maxAmount,
             String maxAmountCurrency,
-            boolean jevConsentEnabled,
-            Instant jevConsentUpdatedAt,
             Instant nextRunAt,
             LocalDate nextLogicalDate,
             Instant lastEvaluatedAt,
@@ -1103,21 +925,6 @@ public class SpendingRadarRepository {
         public RadarTypes.UserExclusion toDomain() {
             return new RadarTypes.UserExclusion(patternId, memberId, scope, movementId);
         }
-    }
-
-    public record CachedSemanticDecision(
-            String fingerprint,
-            String normalizerVersion,
-            String modelName,
-            String promptVersion,
-            RadarTypes.SemanticLabel decision,
-            double chosenProbability,
-            double runnerUpProbability,
-            double confidence,
-            boolean acceptedForMerge,
-            boolean shadowOnly,
-            Instant expiresAt
-    ) {
     }
 
     public record NotificationRow(

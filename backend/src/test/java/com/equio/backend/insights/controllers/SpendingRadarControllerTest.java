@@ -73,7 +73,7 @@ class SpendingRadarControllerTest {
     void returnsPreferencesWithNoStoreCacheControl() throws Exception {
         when(radarService.getPreferences(42L)).thenReturn(new RadarDtos.RadarPreferencesResponse(
                 RadarTypes.RadarFrequency.BIWEEKLY, "America/Lima", "PEN",
-                new BigDecimal("10.00"), "PEN", false, false, false,
+                new BigDecimal("10.00"), "PEN", false,
                 Instant.parse("2026-12-15T05:05:00Z"), LocalDate.of(2026, 12, 14), 1L));
 
         mockMvc.perform(get("/api/v1/insights/radar/preferences")

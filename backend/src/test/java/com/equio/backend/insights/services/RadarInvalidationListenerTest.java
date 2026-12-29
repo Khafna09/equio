@@ -2,7 +2,6 @@ package com.equio.backend.insights.services;
 
 import com.equio.backend.insights.domain.RadarTypes;
 import com.equio.backend.insights.repositories.SpendingRadarRepository;
-import com.equio.backend.shared.events.CategoryChangedEvent;
 import com.equio.backend.shared.events.MovementChangedEvent;
 import com.equio.backend.transactions.entities.enums.MovementSource;
 import com.equio.backend.transactions.entities.enums.MovementType;
@@ -62,7 +61,6 @@ class RadarInvalidationListenerTest {
 
         listener.onMovementChanged(new MovementChangedEvent(7L, 101L, MovementChangedEvent.ChangeKind.UPDATED));
 
-        verify(repository).clearUserSemanticDecisions(7L);
         verify(repository).deleteNotificationItem(7L, notifId, 101L);
         verify(repository).updateNotificationAccounting(
                 eq(7L), eq(notifId), eq(3), eq(new BigDecimal("30.00")),
@@ -100,12 +98,6 @@ class RadarInvalidationListenerTest {
                 eq(7L), eq(notifId), eq(4), eq(new BigDecimal("40.00")),
                 eq(5), eq(new BigDecimal("65.00")), eq(4), eq(15),
                 eq(RadarTypes.NotificationStatus.CORRECTED), eq(NOW));
-    }
-
-    @Test
-    void clearsSemanticDecisionsWhenCategoryChanges() {
-        listener.onCategoryChanged(new CategoryChangedEvent(7L, 12L));
-        verify(repository).clearUserSemanticDecisions(7L);
     }
 
     private SpendingRadarRepository.NotificationRow activeNotification(UUID id, BigDecimal limit) {

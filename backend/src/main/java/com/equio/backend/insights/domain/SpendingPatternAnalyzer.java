@@ -76,7 +76,7 @@ public final class SpendingPatternAnalyzer {
                 ? RadarTypes.LimitSource.PERSONAL
                 : RadarTypes.LimitSource.NONE;
 
-        Map<String, Set<String>> exclusionsByPattern = SemanticMergePolicy.indexExclusionsByPattern(input.exclusions());
+        Map<String, Set<String>> exclusionsByPattern = indexExclusionsByPattern(input.exclusions());
 
         // Enforce strict single-membership across all groups.
         Set<Long> globallyAssignedIds = new HashSet<>();
@@ -520,5 +520,16 @@ public final class SpendingPatternAnalyzer {
             int rowsAnalyzed,
             String reason
     ) {
+    }
+
+    public static Map<String, Set<String>> indexExclusionsByPattern(List<RadarTypes.UserExclusion> exclusions) {
+        Map<String, Set<String>> map = new HashMap<>();
+        if (exclusions == null) {
+            return map;
+        }
+        for (RadarTypes.UserExclusion ex : exclusions) {
+            map.computeIfAbsent(ex.patternId(), ignored -> new HashSet<>()).add(ex.memberId());
+        }
+        return map;
     }
 }

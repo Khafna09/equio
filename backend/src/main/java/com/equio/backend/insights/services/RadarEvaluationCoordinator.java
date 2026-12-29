@@ -4,6 +4,8 @@ import com.equio.backend.insights.config.RadarProperties;
 import com.equio.backend.insights.domain.RadarCadenceCalculator;
 import com.equio.backend.insights.domain.RadarCandidateSelector;
 import com.equio.backend.insights.domain.RadarTypes;
+import com.equio.backend.insights.domain.RadarWordingResolver;
+import com.equio.backend.insights.domain.SpendingTextNormalizer;
 import com.equio.backend.insights.domain.SpendingPatternAnalyzer;
 import com.equio.backend.insights.infrastructure.RadarMetrics;
 import com.equio.backend.insights.repositories.SpendingRadarRepository;
@@ -32,7 +34,7 @@ import java.util.UUID;
 /**
  * Stage 7 coordinator implementing the 3-phase consistency protocol:
  * 1) Short read transaction: verify lease, read RLS-scoped snapshot + preferences + data fingerprint.
- * 2) Outside DB transaction: run Stages 2-6 (pure analysis + optional Jev calls without holding connections).
+ * 2) Outside DB transaction: run Stages 2-6 (local analysis without holding connections).
  * 3) Short write transaction: lock user via FinancialConcurrencyGuard, re-verify lease, enabled state,
  *    preferences version, data fingerprint, and logical period uniqueness; commit evaluation, optional
  *    notification, baseline update, and next schedule atomically.
@@ -43,7 +45,7 @@ public class RadarEvaluationCoordinator {
 
     private final SpendingRadarRepository repository;
     private final RadarEligibilityService eligibilityService;
-    private final RadarSemanticOrchestrator semanticOrchestrator;
+    private final RadarIdentityService identityService;
     private final ProfilePreferencesService profilePreferencesService;
     private final RlsContext rls;
     private final FinancialConcurrencyGuard concurrencyGuard;
@@ -60,7 +62,7 @@ public class RadarEvaluationCoordinator {
     public RadarEvaluationCoordinator(
             SpendingRadarRepository repository,
             RadarEligibilityService eligibilityService,
-            RadarSemanticOrchestrator semanticOrchestrator,
+            RadarIdentityService identityService,
             ProfilePreferencesService profilePreferencesService,
             RlsContext rls,
             FinancialConcurrencyGuard concurrencyGuard,
@@ -72,7 +74,7 @@ public class RadarEvaluationCoordinator {
     ) {
         this.repository = repository;
         this.eligibilityService = eligibilityService;
-        this.semanticOrchestrator = semanticOrchestrator;
+        this.identityService = identityService;
         this.profilePreferencesService = profilePreferencesService;
         this.rls = rls;
         this.concurrencyGuard = concurrencyGuard;
@@ -133,26 +135,20 @@ public class RadarEvaluationCoordinator {
             return EvaluationRunOutcome.SKIPPED_NO_LEASE;
         }
 
-        // Phase 2: Pure compute + optional external Jev call (ZERO DB connections held).
-        var quotaReserver = quotaFor(userId, snapshot.preferences().version(),
-                () -> repository.holdsActiveLease(userId, leaseToken, clock.instant()));
-
-        RadarSemanticOrchestrator.ResolutionOutcome semanticOutcome;
+        // Phase 2: Local analysis outside the transaction.
         SpendingPatternAnalyzer.AnalysisResult analysis;
         if (snapshot.restriction().isPresent()) {
-            semanticOutcome = new RadarSemanticOrchestrator.ResolutionOutcome(List.of(), List.of(), 0, null);
             analysis = snapshot.restriction().get();
         } else {
-            semanticOutcome = semanticOrchestrator.resolveGroups(
-                    userId, snapshot.eligible().expenses(), snapshot.exclusions(),
-                    snapshot.preferences().jevConsentEnabled(), snapshot.cachedSemanticDecisions(),
-                    quotaReserver, clock.instant(), new RadarSemanticOrchestrator.AlertContext(
-                            snapshot.window(), snapshot.profileCurrency(), snapshot.preferences().maxAmount(),
-                            snapshot.preferences().maxAmountCurrency(), snapshot.patternPreferences()));
+            var exact = SpendingPatternAnalyzer.buildBaselineBuckets(snapshot.eligible().expenses(),
+                    new SpendingTextNormalizer(), key -> identityService.patternId(userId, key));
+            var groups = RadarWordingResolver.resolve(exact,
+                    SpendingPatternAnalyzer.indexExclusionsByPattern(snapshot.exclusions()),
+                    snapshot.patternPreferences()).groups();
             analysis = analyzer.analyze(new SpendingPatternAnalyzer.AnalysisInput(
                     snapshot.window(), snapshot.profileCurrency(), snapshot.preferences().maxAmount(),
                     snapshot.preferences().maxAmountCurrency(), snapshot.eligible().expenses(),
-                    semanticOutcome.groups(), snapshot.exclusions()));
+                    groups, snapshot.exclusions()));
         }
 
         RadarTypes.EvaluationOutcome finalOutcome;
@@ -191,7 +187,6 @@ public class RadarEvaluationCoordinator {
                 userId,
                 leaseToken,
                 snapshot,
-                semanticOutcome,
                 analysis.rowsAnalyzed(),
                 outcomeToPersist,
                 reasonToPersist,
@@ -205,42 +200,6 @@ public class RadarEvaluationCoordinator {
                 reasonToPersist
         );
         return result != null ? result : EvaluationRunOutcome.SKIPPED_NO_LEASE;
-    }
-
-    RadarSemanticOrchestrator.QuotaReserver quotaFor(long userId, long version,
-                                                     java.util.function.BooleanSupplier stillActive) {
-        return new RadarSemanticOrchestrator.QuotaReserver() {
-            @Override
-            public boolean tryReserve(String usageMonth, int estimatedTokens) {
-                Boolean ok = writeTx.execute(txStatus -> {
-                    rls.setUserId(userId);
-                    if (!accessPolicy.isAllowedForUser(userId) || !properties.isJevConfigured()
-                            || !stillActive.getAsBoolean()
-                            || repository.findPreferences(userId).filter(p -> p.jevConsentEnabled()
-                                    && p.frequency() != RadarTypes.RadarFrequency.DISABLED
-                                    && p.version() == version).isEmpty()) {
-                        return false;
-                    }
-                    return repository.tryReserveTokens(
-                            userId,
-                            usageMonth,
-                            estimatedTokens,
-                            properties.getJevMonthlyTokenBudgetPerUser(),
-                            properties.getJevMonthlyTokenBudgetGlobal(),
-                            clock.instant()
-                    );
-                });
-                return Boolean.TRUE.equals(ok);
-            }
-
-            @Override
-            public void recordBilled(String usageMonth, int billedTokens, int reserved) {
-                writeTx.executeWithoutResult(txStatus -> {
-                    rls.setUserId(userId);
-                    repository.recordBilledTokens(userId, usageMonth, billedTokens, reserved, clock.instant());
-                });
-            }
-        };
     }
 
     private ReadPhaseSnapshot loadReadSnapshot(long userId, UUID leaseToken, Instant now) {
@@ -275,20 +234,15 @@ public class RadarEvaluationCoordinator {
         RadarEligibilityService.EligibleSnapshot eligible = eligibilityService.loadEligibleExpenses(
                 userId, window, pref.version(), exclusions);
         var restriction = SpendingPatternAnalyzer.historyRestriction(eligible.expenses());
-        Map<String, SpendingRadarRepository.CachedSemanticDecision> cachedDecisions =
-                properties.isJevConfigured() && pref.jevConsentEnabled()
-                        && restriction.isEmpty()
-                        ? repository.findAllActiveSemanticDecisions(userId, now) : Map.of();
 
         return new ReadPhaseSnapshot(pref, zone, logicalPeriodDate, window, profileCurrency,
-                exclusions, patternPrefs, cachedDecisions, eligible, restriction);
+                exclusions, patternPrefs, eligible, restriction);
     }
 
     private EvaluationRunOutcome commitEvaluation(
             long userId,
             UUID leaseToken,
             ReadPhaseSnapshot snapshot,
-            RadarSemanticOrchestrator.ResolutionOutcome semanticOutcome,
             int rowsAnalyzed,
             RadarTypes.EvaluationOutcome outcome,
             String discardReason,
@@ -333,26 +287,7 @@ public class RadarEvaluationCoordinator {
             return EvaluationRunOutcome.DISCARDED_STALE_REVISION;
         }
 
-        // 4. Persist cached semantic decisions (even if no finding emitted).
-        for (RadarSemanticOrchestrator.PendingDecisionRecord decision : semanticOutcome.newDecisions()) {
-            repository.upsertSemanticDecision(
-                    userId,
-                    decision.fingerprint(),
-                    decision.normalizerVersion(),
-                    decision.modelName(),
-                    decision.promptVersion(),
-                    decision.decision(),
-                    decision.chosenProbability(),
-                    decision.runnerUpProbability(),
-                    decision.confidence(),
-                    decision.acceptedForMerge(),
-                    decision.shadowOnly(),
-                    decision.expiresAt(),
-                    commitNow
-            );
-        }
-
-        // 5. Persist evaluation & optional notification atomically (deduplicated by (user_id, logical_period_date)).
+        // 4. Persist evaluation & optional notification atomically (deduplicated by (user_id, logical_period_date)).
         UUID evaluationId = UUID.randomUUID();
         boolean evaluationInserted = repository.insertEvaluationIfNew(
                 evaluationId,
@@ -363,8 +298,7 @@ public class RadarEvaluationCoordinator {
                 outcome,
                 discardReason,
                 rowsAnalyzed,
-                semanticOutcome.tokensEstimated(),
-                semanticOutcome.tokensBilled(),
+                0, null,
                 snapshot.eligible().dataFingerprint(),
                 commitNow
         );
@@ -395,7 +329,7 @@ public class RadarEvaluationCoordinator {
             }
         }
 
-        // 6. Advance schedule atomically to single next logical closing date (never replays backlogs).
+        // 5. Advance schedule atomically to single next logical closing date (never replays backlogs).
         RadarCadenceCalculator.ScheduleSlot nextSlot = cadenceCalculator.advanceAfterEvaluation(
                 currentPref.frequency(),
                 snapshot.zone(),
@@ -462,7 +396,6 @@ public class RadarEvaluationCoordinator {
             String profileCurrency,
             List<RadarTypes.UserExclusion> exclusions,
             Map<String, RadarTypes.PatternPreferenceSnapshot> patternPreferences,
-            Map<String, SpendingRadarRepository.CachedSemanticDecision> cachedSemanticDecisions,
             RadarEligibilityService.EligibleSnapshot eligible,
             Optional<SpendingPatternAnalyzer.AnalysisResult> restriction
     ) {
