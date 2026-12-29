@@ -2,7 +2,6 @@ package com.equio.backend.insights.services;
 
 import com.equio.backend.insights.domain.RadarTypes;
 import com.equio.backend.insights.repositories.SpendingRadarRepository;
-import com.equio.backend.shared.events.CategoryChangedEvent;
 import com.equio.backend.shared.events.MovementChangedEvent;
 import com.equio.backend.transactions.entities.enums.MovementSource;
 import com.equio.backend.transactions.entities.enums.MovementType;
@@ -24,8 +23,8 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Keeps active Radar notifications and semantic decision caches consistent immediately when a
- * movement is edited/deleted or a category is renamed (runs inside the caller's RLS transaction).
+ * Keeps active Radar notifications consistent immediately when a
+ * movement is edited/deleted (runs inside the caller's RLS transaction).
  * Never re-notifies on a correction and never exposes a deleted movement note from a stale snapshot.
  */
 @Component
@@ -64,11 +63,6 @@ public class RadarInvalidationListener {
         long userId = event.userId();
         Instant now = clock.instant();
 
-        // Invalidate cached semantic decisions when notes may have changed or been deleted.
-        if (event.kind() != MovementChangedEvent.ChangeKind.CREATED) {
-            repository.clearUserSemanticDecisions(userId);
-        }
-
         if (event.movementId() == null || event.kind() == MovementChangedEvent.ChangeKind.CREATED) {
             return;
         }
@@ -77,14 +71,6 @@ public class RadarInvalidationListener {
         for (UUID notificationId : affectedIds) {
             reconcileNotification(userId, notificationId, event.movementId(), event.kind(), now);
         }
-    }
-
-    @EventListener
-    public void onCategoryChanged(CategoryChangedEvent event) {
-        if (!schemaAvailable || event == null || event.userId() == null) {
-            return;
-        }
-        repository.clearUserSemanticDecisions(event.userId());
     }
 
     void reconcileNotificationAfterExclusionChange(long userId, UUID notificationId, Instant now) {

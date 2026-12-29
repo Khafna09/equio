@@ -4,7 +4,6 @@ import com.equio.backend.shared.exceptions.BusinessConflictException;
 import com.equio.backend.shared.exceptions.ResourceNotFoundException;
 import com.equio.backend.shared.security.RlsContext;
 import com.equio.backend.shared.security.FinancialConcurrencyGuard;
-import com.equio.backend.shared.events.CategoryChangedEvent;
 import com.equio.backend.shared.events.CategoryRemovalRequestedEvent;
 import com.equio.backend.transactions.repositories.MovementRepository;
 import org.springframework.context.ApplicationEventPublisher;
@@ -119,7 +118,6 @@ public class CategoryServiceImpl implements CategoryService {
         category.setIcon(icon);
 
         Category updatedCategory = categoryRepository.save(category);
-        events.publishEvent(new CategoryChangedEvent(userId, updatedCategory.getId()));
         return toResponse(updatedCategory);
     }
 

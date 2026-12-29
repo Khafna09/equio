@@ -126,6 +126,42 @@ class RadarWordingResolverTest {
         assertTrue(RadarWordingResolver.resolve(baseline(genericMetro), Map.of(), Map.of()).joinedRoots().isEmpty());
     }
 
+    @Test
+    void d005PreservesEightLocalHabitsWithoutMergingCompetingConnectors() {
+        // Recent block only: same prices and offsets as D005_cargar.sql.
+        var rows = new ArrayList<RadarTypes.EligibleExpense>();
+        add(rows, "pan chicharrón", "12.00", 1L, 2, 9, 17, 25);
+        add(rows, "pan con chicharrón", "12.50", 1L, 5, 14, 22, 30);
+        add(rows, "arroz leche", "5.00", 1L, 3, 11, 19, 27);
+        add(rows, "arroz con leche", "5.50", 1L, 7, 15, 24);
+        add(rows, "mate manzanilla", "4.00", 1L, 1, 8, 16, 23, 29);
+        add(rows, "mate de manzanilla", "4.00", 1L, 4, 13, 21);
+        add(rows, "empanada", "6.00", 1L, 2, 10, 18, 26);
+        add(rows, "empanadas", "6.50", 1L, 6, 14, 22, 29);
+        add(rows, "galleta", "2.50", 1L, 1, 7, 13, 20, 27);
+        add(rows, "galletas", "3.00", 1L, 4, 12, 19, 25);
+        add(rows, "humita", "5.00", 1L, 3, 12, 21, 28);
+        add(rows, "humitas", "5.00", 1L, 8, 16, 24);
+        add(rows, "colectivo", "5.00", 2L, 1, 5, 11, 17, 23, 29);
+        add(rows, "pasaje colectivo", "5.00", 2L, 3, 9, 15, 21, 27);
+        add(rows, "cúster", "2.00", 2L, 2, 6, 12, 18, 24, 30);
+        add(rows, "pasaje cúster", "2.00", 2L, 4, 10, 16, 22, 28);
+        add(rows, "pan queso", "6.00", 1L, 3, 18);
+        add(rows, "pan con queso", "6.00", 1L, 10, 24);
+        add(rows, "pan de queso", "6.00", 1L, 15, 28);
+
+        var result = RadarWordingResolver.resolve(baseline(rows), Map.of(), Map.of());
+        var analysis = new SpendingPatternAnalyzer().analyze(new SpendingPatternAnalyzer.AnalysisInput(
+                RadarTypes.RadarWindow.closingOn(END), "PEN", BigDecimal.valueOf(15), "PEN",
+                rows, result.groups(), List.of()));
+        assertEquals(11, analysis.groups().size());
+        assertEquals(List.of("22.00", "24.50", "32.00", "35.00", "36.50", "50.00", "55.00", "98.00"),
+                analysis.groups().stream().filter(RadarTypes.AnalyzedGroup::meetsHabitRule)
+                        .map(g -> g.includedSubtotal().toPlainString()).sorted().toList());
+        assertEquals(3, analysis.groups().stream().filter(g -> g.patternId().endsWith("queso")
+                && g.includedCount() == 2 && !g.meetsHabitRule()).count());
+    }
+
     private static List<SpendingPatternAnalyzer.GroupBucket> baseline(List<RadarTypes.EligibleExpense> rows) {
         return SpendingPatternAnalyzer.buildBaselineBuckets(rows, new SpendingTextNormalizer(), key -> key);
     }

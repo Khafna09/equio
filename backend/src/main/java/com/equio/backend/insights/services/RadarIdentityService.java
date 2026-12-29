@@ -27,22 +27,6 @@ public class RadarIdentityService {
         return VERSION_PREFIX + hasher.hash(DOMAIN + ":pattern:v1:" + userId + ":" + canonicalIdentity);
     }
 
-    public String semanticDecisionFingerprint(
-            long userId,
-            String normalizerVersion,
-            String modelName,
-            String promptVersion,
-            boolean shadowOnly,
-            String candidateKey,
-            String groupKey,
-            String categoryContext
-    ) {
-        String cat = categoryContext != null ? categoryContext : "";
-        String payload = DOMAIN + ":sem:v2:" + (shadowOnly ? "shadow:" : "live:") + userId + ":" + normalizerVersion + ":" + modelName + ":"
-                + promptVersion + ":" + candidateKey + "->" + groupKey + ":" + cat;
-        return VERSION_PREFIX + hasher.hash(payload);
-    }
-
     public static String sha256Hex(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")

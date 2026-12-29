@@ -1,6 +1,5 @@
 package com.equio.backend.insights.services;
 
-import com.equio.backend.insights.config.RadarProperties;
 import com.equio.backend.insights.domain.RadarCadenceCalculator;
 import com.equio.backend.insights.domain.RadarTypes;
 import com.equio.backend.insights.dto.RadarDtos;
@@ -42,7 +41,6 @@ public class SpendingRadarService {
     private final MovementQueryService movementQueryService;
     private final CategoryLookupService categoryLookupService;
     private final RadarInvalidationListener invalidationListener;
-    private final RadarProperties properties;
     private final RadarMetrics metrics;
     private final RlsContext rls;
     private final FinancialConcurrencyGuard concurrencyGuard;
@@ -56,7 +54,6 @@ public class SpendingRadarService {
             MovementQueryService movementQueryService,
             CategoryLookupService categoryLookupService,
             RadarInvalidationListener invalidationListener,
-            RadarProperties properties,
             RadarMetrics metrics,
             RlsContext rls,
             FinancialConcurrencyGuard concurrencyGuard,
@@ -68,7 +65,6 @@ public class SpendingRadarService {
         this.movementQueryService = movementQueryService;
         this.categoryLookupService = categoryLookupService;
         this.invalidationListener = invalidationListener;
-        this.properties = properties;
         this.metrics = metrics;
         this.rls = rls;
         this.concurrencyGuard = concurrencyGuard;
@@ -88,8 +84,6 @@ public class SpendingRadarService {
                     profileCurrency,
                     null,
                     null,
-                    false,
-                    properties.isJevConfigured(),
                     false,
                     null,
                     null,
@@ -152,14 +146,6 @@ public class SpendingRadarService {
             throw new IllegalArgumentException("maxAmountCurrency cannot be set without maxAmount.");
         }
 
-        boolean jevConsent = request.jevConsentEnabled() != null
-                ? request.jevConsentEnabled()
-                : (!isNew && existingOpt.get().jevConsentEnabled());
-        Instant jevConsentUpdatedAt = (request.jevConsentEnabled() != null
-                && (isNew || request.jevConsentEnabled() != existingOpt.get().jevConsentEnabled()))
-                ? now
-                : (isNew ? null : existingOpt.get().jevConsentUpdatedAt());
-
         // Recalculate next schedule on enable or frequency/timezone change; never replay past periods.
         boolean scheduleChanged = isNew
                 || frequency != existingOpt.get().frequency()
@@ -190,8 +176,6 @@ public class SpendingRadarService {
                 slot.anchorDate(),
                 maxAmount,
                 maxAmountCurrency,
-                jevConsent,
-                jevConsentUpdatedAt,
                 slot.nextRunAt(),
                 slot.nextLogicalDate(),
                 isNew ? null : existingOpt.get().lastEvaluatedAt(),
@@ -540,7 +524,6 @@ public class SpendingRadarService {
         }
 
         repository.insertExclusionIdempotent(userId, patternId, memberId, scope, movementId, safeLabel, now);
-        repository.clearUserSemanticDecisions(userId);
 
         for (UUID notificationId : repository.findActiveNotificationsByPattern(userId, patternId)) {
             invalidationListener.reconcileNotificationAfterExclusionChange(userId, notificationId, now);
@@ -561,7 +544,6 @@ public class SpendingRadarService {
                 : RadarTypes.ExclusionScope.VARIANT;
         boolean removed = repository.deleteExclusion(userId, patternId, memberId);
         if (removed) {
-            repository.clearUserSemanticDecisions(userId);
             for (UUID notificationId : repository.findActiveNotificationsByPattern(userId, patternId)) {
                 invalidationListener.reconcileNotificationAfterExclusionChange(userId, notificationId, now);
             }
@@ -584,8 +566,6 @@ public class SpendingRadarService {
                 row.maxAmount(),
                 row.maxAmountCurrency(),
                 mismatch,
-                properties.isJevConfigured(),
-                row.jevConsentEnabled(),
                 row.nextRunAt(),
                 row.nextLogicalDate(),
                 row.version()

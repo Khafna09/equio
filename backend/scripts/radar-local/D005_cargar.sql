@@ -81,7 +81,7 @@ BEGIN
           ('EXPENSE', 'Transporte', 'cúster', 2.00, '18:15', ARRAY[2,6,12,18,24,30,36,50,65,79]),
           ('EXPENSE', 'Transporte', 'pasaje cúster', 2.00, '18:30', ARRAY[4,10,16,22,28,43,58,73,87]),
 
-          -- [SEMANTIC 9-18] Requires Jev (Peruvian/LATAM synonyms, spelling, subtypes, English)
+          -- [SEMANTIC 9-18] Model evaluation (Peruvian/LATAM synonyms, spelling, subtypes, English)
           ('EXPENSE', 'Transporte', 'cochera', 8.00, '19:00', ARRAY[2,9,16,23,30,39,53,68,82]),
           ('EXPENSE', 'Transporte', 'estacionamiento', 8.00, '19:15', ARRAY[6,13,20,27,45,59,74,88]),
           ('EXPENSE', 'Comida', 'espresso', 7.00, '08:50', ARRAY[1,8,15,22,29,37,51,66,80]),

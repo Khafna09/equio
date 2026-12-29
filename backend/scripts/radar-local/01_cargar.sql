@@ -25,7 +25,7 @@ BEGIN
     IF n + 613 > 2000 THEN
         RAISE EXCEPTION 'Demasiados gastos previos (%) para este lote', n;
     END IF;
-    -- Guardar solo referencias a este lote, nunca marcar las notas que interpreta Jev.
+    -- Guardar solo referencias a este lote, nunca marcar las notas del Radar.
     CREATE TABLE public.equio_radar_fixture_2_v1 (
         movement_id bigint PRIMARY KEY, inserted_at timestamp NOT NULL
     );

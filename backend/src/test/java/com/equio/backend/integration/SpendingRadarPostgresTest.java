@@ -3,15 +3,9 @@ package com.equio.backend.integration;
 import com.equio.backend.emailintake.services.ExpenseDraftService;
 import com.equio.backend.insights.config.RadarProperties;
 import com.equio.backend.insights.domain.RadarTypes;
-import com.equio.backend.insights.domain.SemanticHabitClient;
-import com.equio.backend.insights.infrastructure.RadarMetrics;
-import com.equio.backend.insights.services.RadarIdentityService;
-import com.equio.backend.insights.services.RadarSemanticOrchestrator;
 import com.equio.backend.insights.dto.RadarDtos;
 import com.equio.backend.insights.repositories.SpendingRadarRepository;
 import com.equio.backend.insights.services.RadarEvaluationCoordinator;
-import com.equio.backend.insights.services.RadarPreviewService;
-import com.equio.backend.shared.exceptions.ForbiddenException;
 import com.equio.backend.insights.services.SpendingRadarService;
 import com.equio.backend.shared.exceptions.ResourceNotFoundException;
 import com.equio.backend.shared.security.RlsContext;
@@ -53,9 +47,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 "app.jobs.budgets.enabled=false",
                 "app.email.postal.enabled=false",
                 "app.insights.radar.api-enabled=true",
-                "app.insights.radar.local-preview=true",
                 "app.insights.radar.generation-enabled=false",
-                "app.insights.radar.jev-enabled=false",
                 "app.insights.radar.include-email-approved=false"
         })
 @ActiveProfiles("dev")
@@ -66,82 +58,11 @@ class SpendingRadarPostgresTest {
     @Autowired CreateMovementService movements;
     @Autowired SpendingRadarService radarService;
     @Autowired RadarEvaluationCoordinator coordinator;
-    @Autowired RadarPreviewService preview;
     @Autowired SpendingRadarRepository repository;
     @Autowired ExpenseDraftService expenseDrafts;
     @Autowired JdbcClient jdbc;
     @Autowired TransactionTemplate transaction;
     @Autowired RlsContext rls;
-
-    @Test
-    void prioritizesUsefulPairsInLargeHistory(@Autowired RadarIdentityService identity,
-                                             @Autowired RadarMetrics metrics) throws Exception {
-        // Only select the literal fixture rows. Never run the account-specific INSERT.
-        String sql = java.nio.file.Files.readString(java.nio.file.Path.of("scripts/radar-local/01_cargar.sql"));
-        String values = sql.substring(sql.indexOf("WITH sample("), sql.indexOf(", inserted AS ("));
-        for (boolean categorized : new boolean[]{false, true}) {
-            var rows = jdbc.sql(values + """
-                    SELECT days_ago, at_time, price, category, note,
-                           dense_rank() OVER (ORDER BY category) AS category_id
-                    FROM sample WHERE kind = 'EXPENSE' ORDER BY days_ago, at_time, note
-                    """).query((rs, idx) -> {
-                var date = LocalDate.of(2026, 12, 15).minusDays(rs.getInt("days_ago"));
-                String category = categorized ? rs.getString("category") : null;
-                return new RadarTypes.EligibleExpense(idx + 1L, 0L, date.atTime(java.time.LocalTime.parse(rs.getString("at_time"))),
-                        rs.getBigDecimal("price"), rs.getString("note"),
-                        category == null ? null : rs.getLong("category_id"), category);
-            }).list();
-            assertEquals(613, rows.size());
-            var sent = new java.util.ArrayList<String>();
-            SemanticHabitClient client = request -> {
-                assertTrue(request.questions().size() <= 8);
-                for (var q : request.questions()) {
-                    sent.add(q.candidateText() + "/" + q.groupRepresentativeText());
-                }
-                return new SemanticHabitClient.SemanticBatchResponse(true, java.util.Map.of(), null, null);
-            };
-            var config = new RadarProperties();
-            config.setJevMaxTokensPerRun(12_000); // Keep this historical coverage comparison at its original cap.
-            config.setJevEnabled(true);
-            config.setJevApiKey("offline");
-            var engine = new RadarSemanticOrchestrator(client, config, identity, metrics);
-            var quota = new RadarSemanticOrchestrator.QuotaReserver() {
-                public boolean tryReserve(String month, int estimate) { return true; }
-                public void recordBilled(String month, int billed, int reserved) { fail("Offline only"); }
-            };
-            var result = engine.resolveGroups(2L, rows, List.of(), true, java.util.Map.of(), quota, Instant.now());
-            System.out.printf("Radar fixture categories=%s, pairs=%d, estimate=%d%n",
-                    categorized, sent.size(), result.tokensEstimated());
-            assertTrue(result.tokensEstimated() <= 12000);
-            assertTrue(sent.contains("agu mineral/agua"), sent::toString);
-            assertFalse(sent.contains("agua/pan"), sent::toString);
-            assertFalse(sent.contains("Café/pasaje"), sent::toString);
-
-            // Reproduce an additional short-note history without reading any real account.
-            var mixed = new java.util.ArrayList<>(rows);
-            for (var entry : java.util.Map.of("Café", 6, "Latte", 2, "Capuchino", 2, "Café molido 250 g", 2).entrySet()) {
-                int price = switch (entry.getKey()) {
-                    case "Latte" -> 11;
-                    case "Capuchino" -> 12;
-                    case "Café" -> 10;
-                    default -> 14;
-                };
-                for (int i = 0; i < entry.getValue(); i++) {
-                    mixed.add(new RadarTypes.EligibleExpense(mixed.size() + 1L, 0L,
-                            LocalDate.of(2026, 12, 14).minusDays(i * 3L).atTime(12, 0),
-                            BigDecimal.valueOf(price), entry.getKey(), null, null));
-                }
-            }
-            sent.clear();
-            var mixedResult = engine.resolveGroups(2L, mixed, List.of(), true, java.util.Map.of(), quota, Instant.now());
-            System.out.printf("Radar mixed categories=%s, pairs=%d, estimate=%d%n",
-                    categorized, sent.size(), mixedResult.tokensEstimated());
-            assertTrue(mixedResult.tokensEstimated() <= 12000);
-            assertTrue(sent.stream().anyMatch(p -> p.equalsIgnoreCase("Latte/Café")), sent::toString);
-            assertTrue(sent.stream().anyMatch(p -> p.equalsIgnoreCase("Capuchino/Café")), sent::toString);
-            assertFalse(sent.stream().anyMatch(p -> p.equalsIgnoreCase("Café molido 250 g/Café")));
-        }
-    }
 
     @Test
     void enforcesRlsSingleDeliveryStaleEditDiscardLiveHydrationAndEmailExclusion() {
@@ -153,42 +74,17 @@ class SpendingRadarPostgresTest {
         long userA = register();
         long userB = register();
         properties.setAllowedUserIds(List.of(userA, userB));
-        String key = "v1_" + "b".repeat(64);
-        Instant now = Instant.now();
-        transaction.executeWithoutResult(status -> {
-            rls.setUserId(userA);
-            String month = "2099-10";
-            assertTrue(repository.tryReserveTokens(userA, month, 300, 600, 600, now));
-            repository.recordBilledTokens(userA, month, 500, 300, now);
-            assertFalse(repository.tryReserveTokens(userA, month, 101, 600, 1000, now));
-            assertFalse(repository.tryReserveTokens(userA, month, 101, 1000, 600, now));
-            assertTrue(repository.tryReserveTokens(userA, month, 100, 600, 600, now));
-            status.setRollbackOnly();
-        });
-        transaction.executeWithoutResult(status -> {
-            rls.setUserId(userA);
-            repository.upsertSemanticDecision(userA, key, "v1", "test", "v1",
-                    RadarTypes.SemanticLabel.SAME_HABIT, 0.96, 0.02, 0.92, true, true,
-                    now.plusSeconds(900), now);
-            var cached = repository.findAllActiveSemanticDecisions(userA, now).get(key);
-            assertEquals(0.96, cached.chosenProbability());
-            assertEquals(0.02, cached.runnerUpProbability());
-            assertEquals(0.92, cached.confidence());
-            assertTrue(cached.shadowOnly());
-            assertTrue(repository.findAllActiveSemanticDecisions(userA, now.plusSeconds(901)).isEmpty());
-        });
-        transaction.executeWithoutResult(status -> {
-            rls.setUserId(userB);
-            assertTrue(repository.findAllActiveSemanticDecisions(userA, now).isEmpty());
-        });
-
         ZoneId lima = ZoneId.of("America/Lima");
         LocalDate yesterday = LocalDate.now(lima).minusDays(1);
 
         // Configure User A with biweekly cadence and personal limit of 10.00 PEN
         var prefA = radarService.updatePreferences(userA, new RadarDtos.UpdateRadarPreferencesRequest(
                 RadarTypes.RadarFrequency.BIWEEKLY, "America/Lima",
-                new BigDecimal("10.00"), "PEN", null, false, null));
+                new BigDecimal("10.00"), "PEN", null, null));
+        transaction.executeWithoutResult(status -> {
+            rls.setUserId(userB);
+            assertTrue(repository.findPreferences(userA).isEmpty());
+        });
         assertEquals(RadarTypes.RadarFrequency.BIWEEKLY, prefA.frequency());
         assertEquals(new BigDecimal("10.00"), prefA.maxAmount());
 
@@ -248,27 +144,6 @@ class SpendingRadarPostgresTest {
 
         var notified = coordinator.processClaimedUser(userA, claimA2.leaseToken());
         assertEquals(RadarEvaluationCoordinator.EvaluationRunOutcome.NOTIFIED, notified);
-
-        var prefs = radarService.getPreferences(userA);
-        var account = RadarPreviewService.Source.ACCOUNT;
-        var first = preview.run(userA, account, false);
-        assertEquals("BELOW_NOVELTY_THRESHOLD", first.reason());
-        assertEquals(6, first.groups().getFirst().purchases());
-        assertEquals(first, preview.run(userA, account, false));
-        assertEquals(prefs, radarService.getPreferences(userA));
-        assertThrows(ForbiddenException.class, () -> preview.run(userA, account, true));
-        assertThrows(ForbiddenException.class, () -> preview.run(userB, account, false));
-        assertEquals("NO_HABIT", preview.run(userA, RadarPreviewService.Source.BURST, false).reason());
-        assertEquals("LOW_IDENTITY_CONFIDENCE", preview.run(userA, RadarPreviewService.Source.MERCHANT, false).reason());
-        var edge = preview.run(userA, RadarPreviewService.Source.BOUNDARY, false).groups().getFirst();
-        assertTrue(edge.selected());
-        assertEquals(4, edge.purchases());
-        assertEquals(3, edge.days());
-        assertEquals(7, edge.span());
-        assertEquals(0, new BigDecimal("60").compareTo(edge.subtotal()));
-        assertEquals(0, new BigDecimal("75.01").compareTo(edge.total()));
-        assertEquals(2, preview.run(userA, RadarPreviewService.Source.SAME_PRICE, false).groups().size());
-        assertEquals(4, preview.run(userA, RadarPreviewService.Source.COFFEE, false).groups().size());
 
         // Verify exact totals: 6 x 10 = 60 subtotal, 8 total = 104 (email-approved draft excluded!)
         var pageA = radarService.listNotifications(userA, null, 20);
@@ -334,7 +209,7 @@ class SpendingRadarPostgresTest {
         properties.setAllowedUserIds(List.of(user));
         var end = LocalDate.now(ZoneId.of("America/Lima")).minusDays(1);
         radarService.updatePreferences(user, new RadarDtos.UpdateRadarPreferencesRequest(
-                RadarTypes.RadarFrequency.WEEKLY, "America/Lima", new BigDecimal("15.00"), "PEN", null, false, null));
+                RadarTypes.RadarFrequency.WEEKLY, "America/Lima", new BigDecimal("15.00"), "PEN", null, null));
         var labels = List.of("Emoliente", "Tamal", "Pan con palta", "Alfajor");
         for (int i = 0; i < labels.size(); i++) {
             for (int day : List.of(0, 5, 10, 15, 20)) {

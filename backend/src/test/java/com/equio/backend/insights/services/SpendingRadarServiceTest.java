@@ -60,7 +60,6 @@ class SpendingRadarServiceTest {
                 movementQueryService,
                 categoryLookupService,
                 invalidationListener,
-                properties,
                 new RadarMetrics(new SimpleMeterRegistry()),
                 mock(RlsContext.class),
                 mock(FinancialConcurrencyGuard.class),
@@ -88,7 +87,7 @@ class SpendingRadarServiceTest {
     void detectsLimitCurrencyMismatchAndRejectsStalePreferenceUpdates() {
         var existing = new SpendingRadarRepository.PreferencesRow(
                 10L, RadarTypes.RadarFrequency.BIWEEKLY, "America/Lima", LocalDate.of(2026, 12, 14),
-                new BigDecimal("10.00"), "USD", false, null, NOW.plusSeconds(86400),
+                new BigDecimal("10.00"), "USD", NOW.plusSeconds(86400),
                 LocalDate.of(2026, 12, 27), null, 3L);
         when(repository.findPreferences(10L)).thenReturn(Optional.of(existing));
 
@@ -100,23 +99,23 @@ class SpendingRadarServiceTest {
         assertThrows(BusinessConflictException.class, () -> service.updatePreferences(
                 10L,
                 new RadarDtos.UpdateRadarPreferencesRequest(
-                        RadarTypes.RadarFrequency.WEEKLY, "America/Lima", null, null, null, null, 2L)));
+                        RadarTypes.RadarFrequency.WEEKLY, "America/Lima", null, null, null, 2L)));
     }
 
     @Test
     void disablingRadarCancelsScheduleIndexImmediately() {
         var existing = new SpendingRadarRepository.PreferencesRow(
                 10L, RadarTypes.RadarFrequency.BIWEEKLY, "America/Lima", LocalDate.of(2026, 12, 14),
-                null, null, false, null, NOW.plusSeconds(86400), LocalDate.of(2026, 12, 27), null, 1L);
+                null, null, NOW.plusSeconds(86400), LocalDate.of(2026, 12, 27), null, 1L);
         var disabled = new SpendingRadarRepository.PreferencesRow(
                 10L, RadarTypes.RadarFrequency.DISABLED, "America/Lima", null,
-                null, null, false, null, null, null, null, 2L);
+                null, null, null, null, null, 2L);
 
         when(repository.findPreferences(10L)).thenReturn(Optional.of(existing), Optional.of(disabled));
         when(repository.updatePreferencesOptimistic(any(), eq(1L), eq(NOW))).thenReturn(true);
 
         var res = service.updatePreferences(10L, new RadarDtos.UpdateRadarPreferencesRequest(
-                RadarTypes.RadarFrequency.DISABLED, null, null, null, null, null, 1L));
+                RadarTypes.RadarFrequency.DISABLED, null, null, null, null, 1L));
         assertEquals(RadarTypes.RadarFrequency.DISABLED, res.frequency());
         assertNull(res.nextRunAt());
         verify(repository).upsertScheduleIndex(10L, false, null);

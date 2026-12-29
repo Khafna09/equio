@@ -59,10 +59,6 @@ public final class RadarTypes {
         VARIANT, MOVEMENT
     }
 
-    public enum SemanticLabel {
-        SAME_HABIT, RELATED_BUT_DISTINCT, DIFFERENT, INSUFFICIENT_EVIDENCE, ABSTAINED
-    }
-
     public record EligibleExpense(
             long id,
             long version,

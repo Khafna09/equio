@@ -24,8 +24,6 @@ public final class RadarDtos {
             BigDecimal maxAmount,
             String maxAmountCurrency,
             boolean limitCurrencyMismatch,
-            boolean jevAvailable,
-            boolean jevConsentEnabled,
             Instant nextRunAt,
             LocalDate nextLogicalDate,
             long version
@@ -43,7 +41,6 @@ public final class RadarDtos {
             @Pattern(regexp = "^[A-Z]{3}$")
             String maxAmountCurrency,
             Boolean clearMaxAmount,
-            Boolean jevConsentEnabled,
             Long expectedVersion
     ) {
     }
