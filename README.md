@@ -85,8 +85,8 @@ Integrar mediante pull request y CI. Para una integracion exclusivamente local,
 usar `git merge --no-ff` desde `develop` despues de revisar y verificar la rama.
 No crear ramas release/hotfix vacias ni desplegar automaticamente `develop`.
 Integrar cada funcionalidad en `deploy/staging` para probarla y promoverla por
-separado a `develop` tras su revision. Verificar la rama conectada en Render
-antes de publicar: el entorno de pruebas sigue enlazado al remoto anterior.
+separado a `develop` tras su revision. Verificar que Render apunte a
+`deploy/staging` antes de publicar. Cloudflare Pages se publica por separado.
 
 En GitHub, configurar proteccion para `main`/`develop`, requerir revision y CI,
 y comprobar que los checks requeridos realmente se ejecutan. Esto se configura
