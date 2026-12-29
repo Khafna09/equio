@@ -37,16 +37,20 @@ En una consulta posterior ofrecer el último importe con fecha y botón **Confir
 
 ### 3.1 Entrada
 
-En Dashboard, botón secundario **¿Me alcanza?** con icono de calculadora, junto a **Nuevo movimiento**, independiente del período seleccionado. Acceso contextual en un presupuesto: **Probar un gasto** precarga esa categoría y período, nunca un saldo. No añadir una sección permanente al menú para el MVP.
+En el panel izquierdo, **¿Me alcanza?** aparece debajo de **Metas de ahorro**, con icono de calculadora y vista propia. Acceso contextual en un presupuesto: **Probar un gasto** precarga esa categoría y período, nunca un saldo de efectivo.
 
 En móvil, hoja a pantalla completa con encabezado, cerrar y una acción inferior accesible sin tapar el teclado. En escritorio, panel lateral de ancho suficiente para leer subtotales y fechas. El flujo conserva el contexto al volver. Estilos, formatos, modo oscuro y componentes existentes de Equio. No usar únicamente colores para distinguir estados.
 
 ### 3.2 Consulta rápida
 
-Dos modos: **Tengo un precio** y **Quiero saber mi límite**. En el primero el teclado numérico abre en importe. En el segundo no se obliga a inventar un precio.
+Dos modos: **Probar un gasto** y **Ver mi límite**. En el primero el teclado numérico abre en importe. En el segundo se muestran los saldos disponibles sin pedir un precio ni datos adicionales.
+
+El selector permite elegir **Dinero disponible**, **Presupuesto activo**, **Categoría con presupuesto activo** o **Saldo del mes**. Mostrar importe, origen y período. Solo la primera opción requiere confirmar efectivo. Las demás calculan el margen de la fuente elegida, no la liquidez. No sumar saldos entre sí.
+
+Si una cena de S/ 120 supera los S/ 70 restantes de Ocio, mostrar el exceso de S/ 50 y ofrecer **Ajustar a S/ 70**, **Probar otra fecha** o **Revisar presupuesto**. Cambiar de fecha dentro del mismo ciclo no repone el límite. No modificar el presupuesto automáticamente. El promedio de gasto mensual queda fuera de esta fase.
 
 - **Importe** con moneda y separador local. **Hoy** como fecha de pago; tocar para cambiar. **Categoría** y **Nota** opcionales. Se puede escribir «Cena» sin elegir restaurante.
-- **Disponible hoy** confirmado. Mostrar el dinero apartado fuera del cálculo si la persona lo indicó.
+- **Disponible hoy** confirmado solo para evaluar efectivo. Mostrar el dinero apartado fuera del cálculo si la persona lo indicó.
 - **Proteger**: importe que no quiere tocar, por ejemplo S/ 100 para emergencias. Puede elegir expresamente cero. Mostrar compromisos conocidos y el período hasta el que se revisan.
 - **Ver resultado**. Si no hay compromisos declarados, ofrecer **Añadir pagos pendientes** o **Solo calcular lo que quedaría hoy**. Esta segunda opción no afirma que el resto del mes esté cubierto.
 
