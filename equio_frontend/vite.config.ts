@@ -1,4 +1,5 @@
 import path from 'path';
+import { readFileSync } from 'node:fs';
 import { defineConfig, loadEnv, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -14,7 +15,7 @@ function cspPlugin(scriptSources: string, connectSources: string): Plugin {
   };
 }
 
-function deploymentArtifactsPlugin(contentSecurityPolicy: string): Plugin {
+function deploymentArtifactsPlugin(contentSecurityPolicy: string, pagesApiOrigin?: string): Plugin {
   const headers = [
     '/*',
     '  X-Content-Type-Options: nosniff',
@@ -38,6 +39,14 @@ function deploymentArtifactsPlugin(contentSecurityPolicy: string): Plugin {
     apply: 'build',
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: '_headers', source: headers });
+      if (pagesApiOrigin) {
+        const template = readFileSync(new URL('./scripts/pages-api-worker.mjs', import.meta.url), 'utf8');
+        this.emitFile({
+          type: 'asset',
+          fileName: '_worker.js',
+          source: template.replace('__EQUIO_PAGES_API_ORIGIN__', JSON.stringify(pagesApiOrigin)),
+        });
+      }
     },
   };
 }
@@ -53,9 +62,16 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   const apiUrl = env.VITE_API_BASE_URL || 'http://localhost:8081/api/v1';
   const parsedApiUrl = apiUrl.startsWith('/') ? null : new URL(apiUrl);
+  const pagesApiOrigin = env.EQUIO_PAGES_API_ORIGIN;
+  if (pagesApiOrigin) {
+    const upstream = new URL(pagesApiOrigin);
+    if (apiUrl !== '/api/v1' || upstream.protocol !== 'https:' || upstream.origin !== pagesApiOrigin) {
+      throw new Error('Pages proxy requires /api/v1 and an explicit HTTPS EQUIO_PAGES_API_ORIGIN without a path');
+    }
+  }
   if (mode === 'production'
-      && (!env.VITE_API_BASE_URL || parsedApiUrl?.protocol !== 'https:')) {
-    throw new Error('Production requires an explicit HTTPS VITE_API_BASE_URL');
+      && (!env.VITE_API_BASE_URL || (!pagesApiOrigin && parsedApiUrl?.protocol !== 'https:'))) {
+    throw new Error('Production requires an explicit HTTPS API URL or a configured Pages proxy');
   }
   const apiOrigin = apiUrl.startsWith('/')
     ? "'self'"
@@ -86,7 +102,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       cspPlugin(scriptSources, connectSources),
-      deploymentArtifactsPlugin(contentSecurityPolicy),
+      deploymentArtifactsPlugin(contentSecurityPolicy, pagesApiOrigin),
       react(),
       tailwindcss(),
     ],
