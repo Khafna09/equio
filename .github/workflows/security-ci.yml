@@ -2,7 +2,7 @@ name: Security CI
 
 on:
   push:
-    branches: [main, develop, 'codex/feature/**', 'feature/**', 'release/**', 'hotfix/**']
+    branches: [main, develop, 'deploy/staging', 'feature/**', 'release/**', 'hotfix/**']
   pull_request:
   workflow_dispatch:
 
