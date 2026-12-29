@@ -63,8 +63,9 @@ produccion. Consultar las guías y `.github/workflows/security-ci.yml`.
 - `main`: versiones publicables; no se modifica desde una rama de trabajo.
 - `develop`: integracion para continuar el desarrollo; no significa aprobacion
   automatica para produccion.
-- `codex/feature/<tema>`: ramas de trabajo de Codex; el resto del equipo puede
-  usar `feature/<tema>`. Partir normalmente de `develop`.
+- `feature/<tema>`: una rama por funcionalidad, normalmente desde `develop`.
+- `deploy/staging`: integracion de pruebas. No usar como base de desarrollo
+  ni fusionar en bloque hacia `develop` o `main`.
 - `release/<version>`: crear desde `develop` solo al preparar una version real.
   Validar, integrar en `main`, etiquetar y devolver correcciones a `develop`.
 - `hotfix/<tema>`: crear desde `main` solo para una incidencia publicada;
@@ -74,7 +75,7 @@ Ejemplo de una nueva tarea:
 
 ```powershell
 git switch develop
-git switch -c codex/feature/descripcion
+git switch -c feature/descripcion
 # Implementar y verificar antes del commit.
 git add -- <archivos-revisados>
 git commit -m "feat: descripcion"
@@ -83,9 +84,9 @@ git commit -m "feat: descripcion"
 Integrar mediante pull request y CI. Para una integracion exclusivamente local,
 usar `git merge --no-ff` desde `develop` despues de revisar y verificar la rama.
 No crear ramas release/hotfix vacias ni desplegar automaticamente `develop`.
-La primera integracion agrupa cambios ya existentes en ramas dependientes de
-backend, frontend y mantenimiento; no son entregas independientes. Las tareas
-nuevas deben partir del `develop` integrado.
+Integrar cada funcionalidad en `deploy/staging` para probarla y promoverla por
+separado a `develop` tras su revision. Verificar la rama conectada en Render
+antes de publicar: el entorno de pruebas sigue enlazado al remoto anterior.
 
 En GitHub, configurar proteccion para `main`/`develop`, requerir revision y CI,
 y comprobar que los checks requeridos realmente se ejecutan. Esto se configura

@@ -1,13 +1,13 @@
 # Estado del producto
 
-La rama `codex/email-capture` continúa sobre el trabajo de Radar. La presencia de código no implica activación, integración en develop ni autorización para producción.
+La integración local en `deploy/staging` reúne `feature/email-capture`, `feature/spending-radar-llm` y `feature/me-alcanza`. La presencia de código no implica activación, integración en develop ni autorización para producción.
 
 | Frente | Estado | Continuación |
 | --- | --- | --- |
 | Presupuestos y Dashboard | Renovación, períodos, reversión de cierre, reapertura, pozo, Historial y reportes. | Validar días 29–31 y regresiones financieras. |
 | [Correo](EMAIL_CAPTURE.md) | Piloto de staging, reglas locales y revisión humana. | Reenvíos repetidos, pagos programados y pruebas independientes. |
 | [Radar](SPENDING_RADAR.md) | Reglas locales, preferencias, planificador y avisos internos. Jev retirado. | Comparar modelos en la sonda sintética y validar con D006 antes del piloto. |
-| ¿Me alcanza? | Idea, sin implementación. | Comparar saldo disponible y reservas antes de una decisión personal, con importe y fecha opcional. No generar mensajes a clientes ni presupuestos de negocio. |
+| [¿Me alcanza?](ME_ALCANZA.md) | Propuesta sin implementación. | Validar la vista bajo Metas de ahorro y la consulta de saldos por presupuesto o categoría. |
 | Detección de suscripciones | Descartada. | No confundir con la lectura de recibos de renovación. |
 
 ## Ideas pendientes de validar
