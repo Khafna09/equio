@@ -1,6 +1,6 @@
 # Captura de gastos por correo: estado y continuidad
 
-**Estado:** piloto en staging, rama `codex/email-capture`, backend verificado hasta `4e66e09`, Flyway V28. No es una autorización para producción. La captura usa reglas deterministas, sin Jev. El Radar es independiente y está pausado.
+**Estado:** piloto en staging, rama `codex/email-capture`, backend verificado hasta `4e66e09`, Flyway V28. No es una autorización para producción. La captura usa reglas deterministas, sin Jev. El [Radar](SPENDING_RADAR.md) se evalúa por separado.
 
 ## Qué funciona
 

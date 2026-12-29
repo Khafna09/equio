@@ -29,7 +29,7 @@ privado, Flyway y los límites iniciales del pool.
 DB_MIGRATION_URL es opcional. Si no existe, Flyway usa DB_URL, que es la
 configuración mínima recomendada para el primer deploy.
 
-Para el piloto, consultar [Postal y rutas](EMAIL_CAPTURE.md). Radar permanece desactivado por defecto; ver [configuración local](SPENDING_RADAR_VALIDATION_HISTORY.md#cómo-repetir-una-prueba-local).
+Para el piloto, consultar [Postal y rutas](EMAIL_CAPTURE.md). Radar permanece desactivado por defecto; ver [configuración local](SPENDING_RADAR.md#configuracion).
 
 ## Frontend en Cloudflare
 

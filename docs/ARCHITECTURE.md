@@ -2,7 +2,7 @@
 
 ## Enfoque
 
-Ver [ADR-001](ADR-001-modular-monolith.md), [correo](EMAIL_CAPTURE.md) y [Radar](SPENDING_RADAR_SPEC.md).
+Ver [ADR-001](ADR-001-modular-monolith.md), [correo](EMAIL_CAPTURE.md) y [Radar](SPENDING_RADAR.md).
 
 Equio es un monolito modular. Esta forma permite desplegar una sola aplicacion mientras mantiene limites de dominio suficientemente claros para un equipo pequeno. Separar servicios de red o bases de datos no es un objetivo hasta que exista una necesidad medida.
 

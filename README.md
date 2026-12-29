@@ -18,7 +18,7 @@ Ver [backend](docs/BACKEND.md), [frontend](docs/FRONTEND.md) y
 
 - [Captura de correo: avances, pruebas y pendientes](docs/EMAIL_CAPTURE.md) y [corpus sintético](docs/EMAIL_FIXTURES.md).
 - [Arquitectura](docs/ARCHITECTURE.md) y [estado del producto](docs/PRODUCT_INTEGRATION.md).
-- [Radar: especificación](docs/SPENDING_RADAR_SPEC.md) y [validación D001–D005](docs/SPENDING_RADAR_VALIDATION_HISTORY.md).
+- [Radar: algoritmo, evaluación de modelos e historial D001–D005](docs/SPENDING_RADAR.md).
 - [Variables](docs/ENVIRONMENT_VARIABLES.md), [monitorización](docs/MONITORING.md) y [recuperación](docs/BACKUP_AND_ROLLBACK.md).
 
 Ejecutar los comandos de cada guía desde el directorio de la aplicación correspondiente. Los datos privados locales no son dependencias del proyecto.

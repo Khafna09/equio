@@ -6,7 +6,7 @@ La rama `codex/email-capture` continúa sobre el trabajo de Radar. La presencia 
 | --- | --- | --- |
 | Presupuestos y Dashboard | Renovación, períodos, reversión de cierre, reapertura, pozo, Historial y reportes. | Validar días 29–31 y regresiones financieras. |
 | [Correo](EMAIL_CAPTURE.md) | Piloto de staging, reglas locales y revisión humana. | Reenvíos repetidos, pagos programados y pruebas independientes. |
-| [Radar](SPENDING_RADAR_SPEC.md) | Motor, preferencias, vista local, planificador y avisos internos. Trabajo pausado; Jev no es la solución elegida. | Conservar [validación](SPENDING_RADAR_VALIDATION_HISTORY.md); reabrir con datos reservados nuevos. |
+| [Radar](SPENDING_RADAR.md) | Reglas locales, preferencias, planificador y avisos internos. Jev retirado. | Comparar modelos en la sonda sintética y validar con D006 antes del piloto. |
 | ¿Me alcanza? | Idea, sin implementación. | Comparar saldo disponible y reservas antes de una decisión personal, con importe y fecha opcional. No generar mensajes a clientes ni presupuestos de negocio. |
 | Detección de suscripciones | Descartada. | No confundir con la lectura de recibos de renovación. |
 
