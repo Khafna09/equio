@@ -34,14 +34,14 @@ export function useCategories() {
     mutationFn: async ({ id, data }: { id: number; data: CategoryRequest }) => {
       return await categoriesApi.update(id, data);
     },
-    onSuccess: () => invalidateDomains(queryClient, ['categories', 'budgets']),
+    onSuccess: () => invalidateDomains(queryClient, ['categories', 'budgets', 'radar']),
   });
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       return await categoriesApi.delete(id);
     },
-    onSuccess: () => invalidateDomains(queryClient, ['categories', 'budgets']),
+    onSuccess: () => invalidateDomains(queryClient, ['categories', 'budgets', 'radar']),
   });
 
   return {

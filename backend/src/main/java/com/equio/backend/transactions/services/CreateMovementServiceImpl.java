@@ -2,6 +2,7 @@ package com.equio.backend.transactions.services;
 
 import com.equio.backend.shared.exceptions.ResourceNotFoundException;
 import com.equio.backend.shared.events.ExpenseRecordedEvent;
+import com.equio.backend.shared.events.MovementChangedEvent;
 import com.equio.backend.shared.security.RlsContext;
 import com.equio.backend.shared.security.FinancialConcurrencyGuard;
 import com.equio.backend.shared.events.MovementWriteRequestedEvent;
@@ -97,6 +98,8 @@ public class CreateMovementServiceImpl implements CreateMovementService {
             eventPublisher.publishEvent(new ExpenseRecordedEvent(
                     userId, catId, savedMovement.getAmount()));
         }
+        eventPublisher.publishEvent(new MovementChangedEvent(
+                userId, savedMovement.getId(), MovementChangedEvent.ChangeKind.CREATED));
 
         return toResponse(savedMovement);
     }
@@ -123,7 +126,10 @@ public class CreateMovementServiceImpl implements CreateMovementService {
             movement.setCategory(null);
         }
 
-        return toResponse(movementRepository.save(movement));
+        Movement saved = movementRepository.save(movement);
+        eventPublisher.publishEvent(new MovementChangedEvent(
+                userId, saved.getId(), MovementChangedEvent.ChangeKind.UPDATED));
+        return toResponse(saved);
     }
 
     @Override
@@ -134,7 +140,10 @@ public class CreateMovementServiceImpl implements CreateMovementService {
         Movement movement = findMovementAndValidationOwner(userId, movementId);
         requireManual(movement);
         validatePeriod(userId, movement.getDate(), movement.getCategory() == null ? null : movement.getCategory().getId());
+        Long deletedId = movement.getId();
         movementRepository.delete(movement);
+        eventPublisher.publishEvent(new MovementChangedEvent(
+                userId, deletedId, MovementChangedEvent.ChangeKind.DELETED));
     }
 
     @Override

@@ -8,6 +8,7 @@ import { useAuth } from '../../contexts/authContextValue';
 import { useProfile } from '../../hooks/useProfile';
 import { AnimatedThemeToggler } from '../../components/ui/animated-theme-toggler';
 import { CategoriesManager } from '../categories/CategoriesManager';
+import { RadarSettingsSection } from '../insights/RadarSettingsSection';
 import { Save, User, LayoutGrid } from 'lucide-react';
 import { useI18n } from '../../i18n/i18nContextValue';
 import type { ProfileRequest, ProfileResponse } from '../../api/profile.api';
@@ -294,6 +295,8 @@ function SettingsPageContent({ profile, updateProfile }: SettingsPageContentProp
                     </div>
                     <AnimatedThemeToggler theme={theme as 'light' | 'dark'} onThemeChange={handleThemeChange} variant="circle" />
                   </div>
+
+                  <RadarSettingsSection />
                 </div>
               </div>
           </Card>

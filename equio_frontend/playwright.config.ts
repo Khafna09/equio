@@ -23,7 +23,11 @@ export default defineConfig({
     command: `npm run dev -- --host localhost --port ${new URL(baseURL).port || '5178'} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
-    env: { VITE_API_BASE_URL: apiURL },
+    env: {
+      VITE_API_BASE_URL: apiURL,
+      ...(process.env.VITE_EMAIL_DRAFTS_ENABLED ? { VITE_EMAIL_DRAFTS_ENABLED: process.env.VITE_EMAIL_DRAFTS_ENABLED } : {}),
+      ...(process.env.VITE_SPENDING_RADAR_ENABLED ? { VITE_SPENDING_RADAR_ENABLED: process.env.VITE_SPENDING_RADAR_ENABLED } : {}),
+    },
     timeout: 60_000,
   },
 });

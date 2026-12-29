@@ -14,6 +14,7 @@ import org.springframework.stereotype.Repository;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -65,5 +66,47 @@ public interface MovementRepository extends JpaRepository<Movement, Long>, JpaSp
             @Param("startDate") LocalDateTime startDate,
             @Param("endDate") LocalDateTime endDate,
             Pageable pageable
+    );
+
+    @Query("SELECT m.id, m.version, m.date, m.amount, m.type, m.source, m.description, c.id, c.name " +
+           "FROM Movement m LEFT JOIN m.category c " +
+           "WHERE m.user.id = :userId " +
+           "AND m.type = com.equio.backend.transactions.entities.enums.MovementType.EXPENSE " +
+           "AND m.source = com.equio.backend.transactions.entities.enums.MovementSource.MANUAL " +
+           "AND m.amount > 0 " +
+           "AND m.date >= :startInclusive AND m.date < :endExclusive " +
+           "ORDER BY m.date DESC, m.id DESC")
+    List<Object[]> findRadarExpenseProjections(
+            @Param("userId") Long userId,
+            @Param("startInclusive") LocalDateTime startInclusive,
+            @Param("endExclusive") LocalDateTime endExclusive,
+            Pageable pageable
+    );
+
+    @Query("SELECT m.id, m.version, m.date, m.amount, m.type, m.source, m.description, c.id, c.name " +
+           "FROM Movement m LEFT JOIN m.category c " +
+           "WHERE m.user.id = :userId " +
+           "AND m.type = com.equio.backend.transactions.entities.enums.MovementType.EXPENSE " +
+           "AND m.source = com.equio.backend.transactions.entities.enums.MovementSource.MANUAL " +
+           "AND m.amount > 0 " +
+           "AND m.date >= :startInclusive AND m.date < :endExclusive " +
+           "AND (m.date < :beforeDate OR (m.date = :beforeDate AND m.id < :beforeId)) " +
+           "ORDER BY m.date DESC, m.id DESC")
+    List<Object[]> findRadarExpenseProjectionsBefore(
+            @Param("userId") Long userId,
+            @Param("startInclusive") LocalDateTime startInclusive,
+            @Param("endExclusive") LocalDateTime endExclusive,
+            @Param("beforeDate") LocalDateTime beforeDate,
+            @Param("beforeId") Long beforeId,
+            Pageable pageable
+    );
+
+    @Query("SELECT m.id, m.version, m.date, m.amount, m.type, m.source, m.description, c.id, c.name " +
+           "FROM Movement m LEFT JOIN m.category c " +
+           "WHERE m.user.id = :userId AND m.id IN :ids " +
+           "ORDER BY m.date DESC, m.id DESC")
+    List<Object[]> findRadarMovementProjectionsByIds(
+            @Param("userId") Long userId,
+            @Param("ids") Collection<Long> ids
     );
 }

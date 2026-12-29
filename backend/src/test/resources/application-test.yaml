@@ -47,6 +47,13 @@ app:
     rls-enabled: false
   unsplash:
     access-key:
+  insights:
+    radar:
+      api-enabled: false
+      generation-enabled: false
+      jev-enabled: false
+      jev-shadow-only: true
+      include-email-approved: false
 
 springdoc:
   api-docs:

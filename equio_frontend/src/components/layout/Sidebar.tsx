@@ -3,6 +3,7 @@ import { LayoutDashboard, WalletCards, History, Target, Settings, CircleUserRoun
 import { useAuth } from '../../contexts/authContextValue';
 import { cn } from '../../utils/classNames';
 import { useI18n } from '../../i18n/i18nContextValue';
+import { RadarNotificationBell } from '../../features/insights/RadarNotificationBell';
 
 export function Sidebar() {
   const navigate = useNavigate();
@@ -28,19 +29,20 @@ export function Sidebar() {
 
   return (
     <aside className="w-64 h-screen bg-neutral-50 dark:bg-neutral-900 flex flex-col border-r border-neutral-200/60 dark:border-neutral-800 sticky top-0 transition-colors duration-300">
-      <div className="h-24 flex items-center px-8 border-b border-neutral-200/60 dark:border-neutral-800">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-primary-500 flex items-center justify-center text-white font-bold text-xl shadow-sm">
+      <div className="h-24 flex items-center justify-between px-6 border-b border-neutral-200/60 dark:border-neutral-800 shrink-0">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-primary-500 flex items-center justify-center text-white font-bold text-xl shadow-sm shrink-0">
             E
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-neutral-900 dark:text-white tracking-tight">Equio</h1>
-            <p className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400 dark:text-neutral-500">{t('sidebar.personalFinance')}</p>
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-neutral-900 dark:text-white tracking-tight truncate">Equio</h1>
+            <p className="text-[10px] uppercase tracking-wider font-semibold text-neutral-400 dark:text-neutral-500 truncate">{t('sidebar.personalFinance')}</p>
           </div>
         </div>
+        <RadarNotificationBell />
       </div>
 
-      <nav className="flex-1 px-4 py-8 space-y-2">
+      <nav className="flex-1 min-h-0 overflow-y-auto px-4 py-6 space-y-2">
         {navItems.map((item) => (
           <NavLink
             key={item.href}

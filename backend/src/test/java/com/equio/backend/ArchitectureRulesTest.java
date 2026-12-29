@@ -47,11 +47,32 @@ class ArchitectureRulesTest {
 
     @Test
     void servicesMustNotAccessRepositoriesOwnedByAnotherModule() {
-        assertNoForeignRepositoryAccess("budgets", "savings", "transactions", "users");
-        assertNoForeignRepositoryAccess("savings", "budgets", "transactions", "users");
-        assertNoForeignRepositoryAccess("transactions", "budgets", "savings", "users");
-        assertNoForeignRepositoryAccess("users", "budgets", "savings", "transactions");
-        assertNoForeignRepositoryAccess("dashboard", "budgets", "savings", "transactions", "users");
+        assertNoForeignRepositoryAccess("budgets", "savings", "transactions", "users", "emailintake", "insights");
+        assertNoForeignRepositoryAccess("savings", "budgets", "transactions", "users", "emailintake", "insights");
+        assertNoForeignRepositoryAccess("transactions", "budgets", "savings", "users", "emailintake", "insights");
+        assertNoForeignRepositoryAccess("users", "budgets", "savings", "transactions", "emailintake", "insights");
+        assertNoForeignRepositoryAccess("dashboard", "budgets", "savings", "transactions", "users", "emailintake", "insights");
+        assertNoForeignRepositoryAccess("emailintake", "budgets", "savings", "transactions", "users", "insights");
+        assertNoForeignRepositoryAccess("insights", "budgets", "savings", "transactions", "users", "emailintake");
+    }
+
+    @Test
+    void insightsDomainMustStayPureAndIndependent() {
+        noClasses()
+                .that().resideInAPackage("..insights.domain..")
+                .should().dependOnClassesThat()
+                .resideInAnyPackage(
+                        "..insights.controllers..",
+                        "..insights.services..",
+                        "..insights.repositories..",
+                        "..insights.infrastructure..",
+                        "org.springframework..",
+                        "jakarta.persistence..",
+                        "java.sql..",
+                        "java.net.http.."
+                )
+                .because("insights domain logic must remain pure, deterministic and independent from I/O and Spring")
+                .check(applicationClasses);
     }
 
     @Test

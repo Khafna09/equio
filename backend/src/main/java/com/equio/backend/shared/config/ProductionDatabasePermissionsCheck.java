@@ -21,6 +21,23 @@ public class ProductionDatabasePermissionsCheck {
             "sslmode=verify-full",
             "sslfactory=org.postgresql.ssl.DefaultJavaSSLFactory",
             "channelBinding=require");
+    private static final Set<String> REQUIRED_TENANT_TABLES = Set.of(
+            "categories",
+            "movements",
+            "budgets",
+            "saving_goals",
+            "savings_pools",
+            "savings_pool_transactions",
+            "email_expense_drafts",
+            "postal_email_deliveries",
+            "radar_preferences",
+            "radar_pattern_states",
+            "radar_pattern_exclusions",
+            "radar_semantic_decisions",
+            "radar_evaluations",
+            "radar_notifications",
+            "radar_notification_items",
+            "radar_user_quota");
     private final JdbcTemplate jdbc;
     private final boolean rlsEnabled;
 
@@ -42,13 +59,21 @@ public class ProductionDatabasePermissionsCheck {
                 select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
                 where n.nspname = 'public' and c.relname in
                     ('categories', 'movements', 'budgets', 'saving_goals', 'savings_pools', 'savings_pool_transactions',
-                     'email_expense_drafts', 'postal_email_deliveries')
+                     'email_expense_drafts', 'postal_email_deliveries',
+                     'radar_preferences', 'radar_pattern_states', 'radar_pattern_exclusions',
+                     'radar_semantic_decisions', 'radar_evaluations', 'radar_notifications',
+                     'radar_notification_items', 'radar_user_quota')
                   and c.relrowsecurity and c.relforcerowsecurity
                   and pg_get_userbyid(c.relowner) <> current_user
+                  and exists (
+                      select 1 from pg_policies p
+                      where p.schemaname = 'public' and p.tablename = c.relname
+                  )
                 """, Integer.class);
         Boolean encrypted = jdbc.queryForObject(
                 "select ssl from pg_stat_ssl where pid = pg_backend_pid()", Boolean.class);
-        if (!rlsEnabled || !Boolean.TRUE.equals(safeRole) || protectedTables == null || protectedTables != 8) {
+        if (!rlsEnabled || !Boolean.TRUE.equals(safeRole)
+                || protectedTables == null || protectedTables != REQUIRED_TENANT_TABLES.size()) {
             throw new IllegalStateException("Production requires a limited runtime role and forced tenant RLS");
         }
         if (!Boolean.TRUE.equals(encrypted) && !Boolean.TRUE.equals(jdbc.execute(

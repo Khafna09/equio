@@ -41,6 +41,29 @@ where exists (select 1 from public.flyway_schema_history h where h.success and h
   )
 '@
     if ($mailRls -ne '0') { throw 'Restored email intake tables are missing forced RLS' }
+    $radarRls = Invoke-PgScalar @'
+select count(*) from (
+    values ('radar_preferences'),
+           ('radar_pattern_states'),
+           ('radar_pattern_exclusions'),
+           ('radar_semantic_decisions'),
+           ('radar_evaluations'),
+           ('radar_notifications'),
+           ('radar_notification_items'),
+           ('radar_user_quota')
+) as radar(tab)
+where exists (
+    select 1 from public.flyway_schema_history h
+    where h.success and h.script = 'V22__create_spending_radar.sql'
+)
+  and not exists (
+    select 1 from pg_class c join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public' and c.relname = radar.tab
+      and c.relrowsecurity and c.relforcerowsecurity
+      and exists (select 1 from pg_policies p where p.schemaname = 'public' and p.tablename = c.relname)
+  )
+'@
+    if ($radarRls -ne '0') { throw 'Restored spending radar tables are missing forced RLS or policies' }
     Write-Output "Restore complete: schema V$version, required tables with forced RLS. Reapply runtime grants and run security checks before switching traffic."
 } finally {
     Remove-MaintenanceTemp $temp $plain

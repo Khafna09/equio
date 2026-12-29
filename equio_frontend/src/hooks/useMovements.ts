@@ -30,21 +30,21 @@ export function useMovements(filters?: MovementFilters, options: { enabled?: boo
     mutationFn: async (data: CreateMovementRequest) => {
       return await movementsApi.create(data);
     },
-    onSuccess: () => invalidateDomains(queryClient, ['movements', 'dashboard', 'budgets']),
+    onSuccess: () => invalidateDomains(queryClient, ['movements', 'dashboard', 'budgets', 'radar']),
   });
 
   const updateMutation = useMutation({
     mutationFn: async ({ id, data }: { id: number; data: CreateMovementRequest }) => {
       return await movementsApi.update(id, data);
     },
-    onSuccess: () => invalidateDomains(queryClient, ['movements', 'dashboard', 'budgets']),
+    onSuccess: () => invalidateDomains(queryClient, ['movements', 'dashboard', 'budgets', 'radar']),
   });
 
   const deleteMutation = useMutation({
     mutationFn: async (id: number) => {
       return await movementsApi.delete(id);
     },
-    onSuccess: () => invalidateDomains(queryClient, ['movements', 'dashboard', 'budgets']),
+    onSuccess: () => invalidateDomains(queryClient, ['movements', 'dashboard', 'budgets', 'radar']),
   });
 
   return {
