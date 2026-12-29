@@ -193,7 +193,7 @@ test('spending radar bell, detail breakdown, user corrections and settings work 
   // Switch account clears Radar cache cleanly
   const logout = page.waitForResponse(response => response.url().endsWith('/auth/logout')
     && response.request().method() === 'POST');
-  await page.getByTitle('Log out', { exact: true }).click();
+  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
   await expect(page).toHaveURL(/\/login$/);
   expect((await logout).status()).toBe(204);
   await signIn(page, accountB);
