@@ -1,6 +1,8 @@
 # Synthetic Email Intake Corpus
 
-This directory contains a handcrafted, fully synthetic Spanish and bilingual (Spanish/English) UTF-8 JSON corpus for evaluating Equio email intake without real user data, real senders, real financial identifiers, links, or copied provider templates.
+These fixtures are offline evaluation inputs, not evidence of provider delivery. The separate local Wrangler demonstration, if retained, only tests its synthetic alias; it does not exercise Postal, classification or draft creation.
+
+[backend/src/test/resources/email-intake](../backend/src/test/resources/email-intake/) contains a handcrafted, fully synthetic Spanish and bilingual (Spanish/English) UTF-8 JSON corpus for evaluating Equio email intake without real user data, real senders, real financial identifiers, links, or copied provider templates.
 
 ## Files
 

@@ -1,10 +1,10 @@
 # Equio Backend
 
-API REST de Equio para autenticación, perfiles, categorías, movimientos, presupuestos, dashboard y metas de ahorro. La aplicación usa Spring Boot 4, Java 21, Spring Security, JPA/Hibernate, Flyway y PostgreSQL.
+API REST de Equio para autenticación, perfiles, categorías, movimientos, presupuestos, dashboard y metas de ahorro. Incluye captura de correo y Radar bajo configuración explícita. La aplicación usa Spring Boot 4, Java 21, Spring Security, JPA/Hibernate, Flyway y PostgreSQL.
 
 El backend es un monolito modular. `dashboard` compone lecturas de presupuestos y movimientos, mientras los módulos propietarios exponen fachadas de aplicación; los servicios no importan repositorios ajenos. Los efectos entre movimientos, presupuestos y metas usan eventos síncronos dentro de la transacción actual.
 
-El procedimiento reproducible del primer despliegue está en [docs/operations/DEPLOYMENT.md](../docs/operations/DEPLOYMENT.md).
+El procedimiento reproducible del primer despliegue está en [docs/DEPLOYMENT.md](DEPLOYMENT.md).
 La estructura y el flujo Git están en el [README del repositorio](../README.md).
 Los informes de auditoría y planes de trabajo locales no se versionan.
 
@@ -99,7 +99,7 @@ comprueban TLS, permisos efectivos y FORCE RLS al arrancar. Para una CA privada,
 configurar un truststore Java; `sslrootcert` no sustituye ese truststore con
 `DefaultJavaSSLFactory`. El runtime no modifica el historial de Flyway.
 
-El [Dockerfile](Dockerfile) multi-stage genera una imagen sin toolchain y la ejecuta con un usuario no privilegiado. Los health checks públicos son `/actuator/health/liveness` y `/actuator/health/readiness` (incluye BD); solo revelan estado. El endpoint general de Actuator continúa autenticado. El manifiesto de Render está en [render.yaml](../render.yaml).
+El [Dockerfile](../backend/Dockerfile) multi-stage genera una imagen sin toolchain y la ejecuta con un usuario no privilegiado. Los health checks públicos son `/actuator/health/liveness` y `/actuator/health/readiness` (incluye BD); solo revelan estado. El endpoint general de Actuator continúa autenticado. El manifiesto de Render está en [render.yaml](../render.yaml).
 
 Docker/Render fijan `TZ=America/Lima`: los cierres usan una única zona de negocio,
 no la zona UTC accidental del contenedor. Al cambiar de mercado, revisar esa
@@ -147,7 +147,7 @@ no contienen query strings, cuerpos, tokens ni importes. Las excepciones
 inesperadas registran tipo y requestId, no SQL/stacktraces potencialmente sensibles.
 Para depurar, usar el código/test o un breakpoint local, no habilitar logs de
 credenciales. Configuración y activación de alertas/costos:
-[MONITORING.md](../docs/operations/MONITORING.md).
+[MONITORING.md](MONITORING.md).
 
 Los PDFs se admiten antes de leer datos con un límite no bloqueante por proceso;
 si está ocupado devuelve 503/REPORT_BUSY y Retry-After. La transacción de lectura
@@ -168,7 +168,7 @@ Las pruebas PostgreSQL de CI incluyen `FinancialIntegritySmokeTest.java` y
 `BudgetCyclePostgresTest`, `DatabaseLimitsPostgresTest` y `MovementPaginationPostgresTest`
 (`TEST_PG_JOBS=true`, solo BD local desechable). Los
 smokes no se dirigen a la base del desarrollador ni al entorno productivo.
-Backups/restauración: [procedimiento](../docs/operations/BACKUP_AND_ROLLBACK.md).
+Backups/restauración: [procedimiento](BACKUP_AND_ROLLBACK.md).
 
 Para cambiar el esquema:
 
@@ -194,7 +194,7 @@ No uses la cuenta `equio_app` para DDL. Para explorar datos durante desarrollo u
 - `resources/db/migration`: esquema versionado.
 - `scripts`: configuración y pruebas de seguridad operativas.
 
-Las reglas de capas se ejecutan con ArchUnit en `ArchitectureRulesTest`. La organización, dependencias permitidas y deuda conocida se documentan en [Arquitectura](../docs/architecture/README.md).
+Las reglas de capas se ejecutan con ArchUnit en `ArchitectureRulesTest`. La organización, dependencias permitidas y deuda conocida se documentan en [Arquitectura](ARCHITECTURE.md).
 
 ## API
 

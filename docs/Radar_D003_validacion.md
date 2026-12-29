@@ -33,4 +33,3 @@ Los subtotales «sin IA» separan las etiquetas salvo tildes y mayúsculas; si o
 2. Ejecutar Mis movimientos sin IA y luego una vez con Jev. No cambiar datos, preferencias, cuota ni umbrales entre ambas.
 3. Para cada caso anotar: completo, parcial, separado, unión incorrecta o ambiguo. Distinguir «no enviado», «no confirmado» y «agrupado sin aviso». Revisar los 12 grupos y los controles antes de mirar el top tres.
 4. Guardar los tres avisos, lotes y tokens estimados/reportados por pasada. Un grupo correcto fuera del top tres no cuenta como error semántico.
-

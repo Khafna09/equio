@@ -2,9 +2,8 @@
 
 Destino: Cloudflare Pages + Render Starter + Neon Free.
 
-Consultar también [el README del repositorio](../../README.md) y las guías de
-variables, backups y monitorización de esta carpeta. Los informes históricos y
-planes de trabajo se conservan localmente, no en Git.
+Consultar también [el README del repositorio](../README.md) y las guías de
+variables, backups y monitorización de esta carpeta. El [piloto de correo](EMAIL_CAPTURE.md) se habilita por separado.
 Esta guía contiene pasos de ejecución, no una aprobación de producción.
 
 ## 1. Subir el repositorio
@@ -83,6 +82,8 @@ Debe responder 200.
 | Node | 24 |
 | VITE_API_BASE_URL | https://api.<dominio>/api/v1 |
 
+Para Pages con API del mismo origen (staging), usar `VITE_API_BASE_URL=/api/v1` y `EQUIO_PAGES_API_ORIGIN=https://api.<dominio>` sin ruta ni barra final. Publicar todo `dist`, incluido `_worker.js`. El Worker delega estáticos a ASSETS, bloquea webhooks, conserva cookies y CSRF, no sigue redirecciones y evita caché de API. Postal apunta directamente a Render. Verificar `node --test scripts/pages-api-worker.test.mjs` desde `equio_frontend` y comprobar inicio de sesión y recarga en el dominio Pages. No publicar builds con dominios de ejemplo.
+
 Asigna app.<dominio> al proyecto. No agregues 404.html ni un redirect global:
 Cloudflare detecta la SPA y React resuelve sus rutas.
 
@@ -104,14 +105,14 @@ En una ventana privada comprueba:
 ## 6. Comprobaciones operativas obligatorias
 
 Antes de admitir usuarios, crear copia previa y revisar datos existentes antes
-de V13–V16. Las migraciones no reconstruyen inconsistencias históricas.
+de V13–V16. Comprobar el historial completo hasta V28, incluyendo correo y Radar; no reutilizar una base de un piloto con versiones divergentes. Las migraciones no reconstruyen inconsistencias históricas.
 V16 crea un índice normal: con muchos datos, ensayar tiempo/bloqueo de escrituras
 en staging y acordar ventana antes de aplicarlo; no editar migraciones aplicadas.
 
 Después del arranque, comprobar permisos con `DatabaseSecurityCheck.java`
 usando las variables del entorno real (no ejecutar smokes destructivos locales
 contra producción). El perfil `prod` también bloquea el arranque si no hay
-TLS efectivo, rol limitado y seis tablas con FORCE RLS sin ownership del runtime.
+TLS efectivo, rol limitado y las tablas requeridas con FORCE RLS sin ownership del runtime.
 
 Desde la raíz, con PowerShell 7:
 
@@ -140,4 +141,3 @@ Finalmente, confirmar CI verde/protección de rama, notificaciones de fallos,
 activar el monitor HTTPS externo y configurar presupuesto/alertas según
 [MONITORING.md](MONITORING.md). Medir memoria/latencia/conexiones con carga representativa.
 No se certifica capacidad de 1.000 usuarios concurrentes sin medirla.
-

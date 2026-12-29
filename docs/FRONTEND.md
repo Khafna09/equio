@@ -2,7 +2,7 @@
 
 Aplicación web de finanzas personales construida con React 19, TypeScript, Vite, TanStack Query, Axios y Tailwind CSS. Incluye dashboard, movimientos, categorías, presupuestos reordenables, metas de ahorro y configuración bilingüe español/inglés.
 
-El despliegue en Cloudflare Pages está documentado en [docs/operations/DEPLOYMENT.md](../docs/operations/DEPLOYMENT.md).
+El despliegue en Cloudflare Pages está documentado en [docs/DEPLOYMENT.md](DEPLOYMENT.md).
 La estructura y el flujo Git están en el [README del repositorio](../README.md).
 Los informes de auditoría y planes de trabajo locales no se versionan.
 
@@ -15,7 +15,7 @@ Los informes de auditoría y planes de trabajo locales no se versionan.
 ## Inicio rápido
 
 1. Copia `.env.example` como `.env`.
-2. Define únicamente la URL pública de la API:
+2. Para desarrollo local define la URL pública de la API:
 
 ```env
 VITE_API_BASE_URL=http://localhost:8081/api/v1
@@ -63,7 +63,7 @@ El build de producción está minificado y no publica source maps.
 
 La lógica de dominio permanece en `api` y `hooks`; los componentes se concentran en presentación e interacción.
 
-`src/api/queryCache.ts` centraliza claves, tiempos de frescura e invalidaciones de TanStack Query. Las reglas puras extraídas de componentes deben tener una prueba `*.test.ts`. Consulta [Arquitectura](../docs/architecture/README.md) para los límites entre capas.
+`src/api/queryCache.ts` centraliza claves, tiempos de frescura e invalidaciones de TanStack Query. Las reglas puras extraídas de componentes deben tener una prueba `*.test.ts`. Consulta [Arquitectura](ARCHITECTURE.md) para los límites entre capas.
 
 En presupuestos, `budgetMetrics.ts` concentra los cálculos derivados, `useBudgetOrder.ts` aísla el orden persistido y `SavingsCard`/`BudgetActionModals` mantienen formularios y confirmaciones fuera de la vista coordinadora.
 
@@ -129,7 +129,7 @@ Los archivos fuente son UTF-8 y `index.html` declara `charset=UTF-8`. Al añadir
 
 La directiva `style-src 'unsafe-inline'` se mantiene por los estilos en línea que requieren las bibliotecas visuales actuales. No debe ampliarse a scripts.
 
-En producción el build exige una `VITE_API_BASE_URL` HTTPS explícita y genera
+En producción se exige una URL HTTPS explícita o `/api/v1` con `EQUIO_PAGES_API_ORIGIN` HTTPS sin ruta. En este segundo modo también se genera `dist/_worker.js`. Ver [despliegue](DEPLOYMENT.md). Siempre se genera
 `dist/_headers`. Cloudflare Pages
 aplica CSP, HSTS, `nosniff`, protección de framing, políticas de permisos y
 COOP; mantiene el HTML con `no-store`, los assets con hash como inmutables y

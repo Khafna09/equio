@@ -10,12 +10,12 @@ Conjunto congelado **antes** de ejecutar pruebas con Jev v7. No reutiliza las 19
 ## ¿Cuenta nueva o reutilizar la cuenta 6?
 
 - **Recomendado: cuenta nueva desechable (ej. usuario 7).** Te permite volver a correr D004 en la cuenta 6 si luego quieres comparar Jev v6 vs v7 sobre los mismos datos de D004.
-- **Reutilizar cuenta 6 (factible):** si no necesitas conservar D004, detén el backend y ejecuta primero `D005_limpiar_cuenta_prueba.sql` (borra movimientos y tablas derivadas del Radar, pero **conserva** `radar_preferences`, las 7 categorías y `radar_user_quota`). Luego ejecuta `D005_cargar.sql`.
+- **Reutilizar cuenta 6 (factible):** si no necesitas conservar D004, detén el backend y ejecuta primero `../backend/scripts/radar-local/D005_limpiar_cuenta_prueba.sql` (borra movimientos y tablas derivadas del Radar, pero **conserva** `radar_preferences`, las 7 categorías y `radar_user_quota`). Luego ejecuta `../backend/scripts/radar-local/D005_cargar.sql`.
 
 ## Carga rápida
 
 1. Si es cuenta nueva: entra a Equio, configura `PEN`, activa Radar, fija límite `S/ 15,00`, activa permiso Jev y crea exactamente estas 7 categorías: **Comida, Mercado, Transporte, Educación, Servicios, Ocio, Salud**.
-2. Detén el backend. En pgAdmin (`equio` en `localhost`), rellena `account_id` y `account_email` en `D005_cargar.sql` y ejecuta el bloque completo. Debe mostrar `443` movimientos y la ventana `cutoff - 30 / cutoff - 1`.
+2. Detén el backend. En pgAdmin (`equio` en `localhost`), rellena `account_id` y `account_email` en `../backend/scripts/radar-local/D005_cargar.sql` y ejecuta el bloque completo. Debe mostrar `443` movimientos y la ventana `cutoff - 30 / cutoff - 1`.
 3. Inicia el backend (con `APP_INSIGHTS_RADAR_ALLOWED_USER_IDS` incluyendo ese ID) y ejecuta **Reevaluar sin IA** y luego **Simular con Jev** en el mismo día local.
 
 ## 1. Casos positivos esperados (18 hábitos)

@@ -2,11 +2,13 @@
 
 ## Enfoque
 
+Ver [ADR-001](ADR-001-modular-monolith.md), [correo](EMAIL_CAPTURE.md) y [Radar](SPENDING_RADAR_SPEC.md).
+
 Equio es un monolito modular. Esta forma permite desplegar una sola aplicacion mientras mantiene limites de dominio suficientemente claros para un equipo pequeno. Separar servicios de red o bases de datos no es un objetivo hasta que exista una necesidad medida.
 
 ## Backend
 
-Los modulos funcionales son `users`, `transactions`, `budgets`, `savings`, `images` y `dashboard`. `dashboard` es un modulo de composicion de solo lectura; los demas poseen sus datos y reglas.
+Los modulos funcionales son `users`, `transactions`, `budgets`, `savings`, `images`, `emailintake`, `insights` y `dashboard`. `dashboard` es un modulo de composicion de solo lectura; los demas poseen sus datos y reglas.
 
 ```text
 controllers -> services -> repositories -> entities
@@ -95,5 +97,5 @@ Antes de una refactorizacion amplia:
 - El chunk de graficos sigue siendo grande aunque ahora se carga diferidamente.
 
 El flujo de trabajo y las limitaciones de esta integracion se describen en el
-[README del repositorio](../../README.md). Las guias de `docs/operations`
+[README del repositorio](../README.md). Las guias de `docs`
 conservan los procedimientos necesarios para desplegar y mantener el sistema.

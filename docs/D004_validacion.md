@@ -6,7 +6,7 @@ Cuenta desechable **6**, moneda PEN, límite S/ 15,00, segunda pasada activa. So
 
 1. En la cuenta 6, activa el Radar y el permiso para usar Jev. Fija el límite en S/ 15,00 y la moneda en PEN.
 2. Crea, solo si faltan, **Comida, Mercado, Transporte, Educación, Servicios, Ocio y Salud**. No borres categorías ajenas. Debe existir una sola categoría con cada nombre en esa cuenta.
-3. Detén el backend con Ctrl+C. En pgAdmin, abre Query Tool conectado a la base local `equio`. En `D004_cargar.sql` sustituye el `NULL` de `account_email` por el correo de la cuenta 6 y ejecuta todo el archivo. Debe aparecer un aviso con 511 movimientos, ID 6 y la ventana. El script aborta si ya hay movimientos, por lo que no hay que ejecutarlo dos veces.
+3. Detén el backend con Ctrl+C. En pgAdmin, abre Query Tool conectado a la base local `equio`. En `../backend/scripts/radar-local/D004_cargar.sql` sustituye el `NULL` de `account_email` por el correo de la cuenta 6 y ejecuta todo el archivo. Debe aparecer un aviso con 511 movimientos, ID 6 y la ventana. El script aborta si ya hay movimientos, por lo que no hay que ejecutarlo dos veces.
 4. Reinicia el backend y el frontend. En Preferencias > Resumen de gastos frecuentes > Pruebas locales del Radar, selecciona **Mis movimientos**. Ejecuta **Reevaluar sin IA** y luego **Simular con Jev** en la misma ventana y con el mismo límite. No hace falta activar la generación programada.
 
 ## Casos esperados

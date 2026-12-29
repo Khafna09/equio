@@ -11,11 +11,17 @@ desplegables de forma independiente y mantiene sincronizados sus contratos:
 | `docs/` | Arquitectura y procedimientos reproducibles de operacion |
 | `render.yaml` | Blueprint del backend con contexto Docker en `backend/` |
 
-Ver [backend](backend/README.md), [frontend](equio_frontend/README.md) y
-[despliegue](docs/operations/DEPLOYMENT.md) para iniciar cada aplicacion.
-`docs` y `.github` no son aplicaciones adicionales ni archivos temporales.
-Los informes historicos, auditorias privadas y planes locales se conservan en
-`.local/docs/`, ignorada por Git. Ningun procedimiento versionado depende de ellos.
+Ver [backend](docs/BACKEND.md), [frontend](docs/FRONTEND.md) y
+[despliegue](docs/DEPLOYMENT.md) para iniciar cada aplicacion.
+
+## Documentación vigente
+
+- [Captura de correo: avances, pruebas y pendientes](docs/EMAIL_CAPTURE.md) y [corpus sintético](docs/EMAIL_FIXTURES.md).
+- [Arquitectura](docs/ARCHITECTURE.md) y [estado del producto](docs/PRODUCT_INTEGRATION.md).
+- [Radar: especificación](docs/SPENDING_RADAR_SPEC.md) y [validación D001–D005](docs/SPENDING_RADAR_VALIDATION_HISTORY.md).
+- [Variables](docs/ENVIRONMENT_VARIABLES.md), [monitorización](docs/MONITORING.md) y [recuperación](docs/BACKUP_AND_ROLLBACK.md).
+
+Ejecutar los comandos de cada guía desde el directorio de la aplicación correspondiente. Los datos privados locales no son dependencias del proyecto.
 
 ## Verificacion
 
@@ -32,6 +38,7 @@ npm ci
 npm run lint
 npm run check:i18n
 npm run test
+node --test scripts/pages-api-worker.test.mjs
 $env:VITE_API_BASE_URL='https://api.example.test/api/v1'
 npm run build
 npm audit --audit-level=high
@@ -49,11 +56,11 @@ git diff --check
 CI ejecuta ademas PostgreSQL real, smokes de seguridad/integridad financiera,
 Playwright y el build Docker. Las pruebas de integracion requieren una base
 local desechable y `TEST_PG_JOBS=true`; nunca usar la base del desarrollador o
-produccion. Consultar los READMEs y `.github/workflows/security-ci.yml`.
+produccion. Consultar las guías y `.github/workflows/security-ci.yml`.
 
 ## Flujo Git
 
-- `main`: versiones publicables; no se modifica durante esta integracion.
+- `main`: versiones publicables; no se modifica desde una rama de trabajo.
 - `develop`: integracion para continuar el desarrollo; no significa aprobacion
   automatica para produccion.
 - `codex/feature/<tema>`: ramas de trabajo de Codex; el resto del equipo puede
@@ -106,7 +113,7 @@ en el proveedor y no queda activado por crear ramas locales.
   la clave puede quedar vacia. Revisar licencias de imagenes de respaldo.
 - Falta validar secretos, DNS/HTTPS, cookies/CORS, CI remoto, limites de memoria,
   backups remotos/restauracion, alertas y carga representativa en el entorno
-  final. Los procedimientos estan en `docs/operations`.
+  final. Los procedimientos estan en `docs`.
 
 Las pruebas locales no certifican capacidad, ausencia de vulnerabilidades ni
 readiness de produccion. Mantener estos bloqueos visibles al preparar release.
