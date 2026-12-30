@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Calculator } from 'lucide-react';
 import { Card } from '../../components/ui/Card';
 import { ProgressBar } from '../../components/ui/ProgressBar';
 import { MoreVertical, Pencil, Trash2, Check, X, GripVertical, Link2, Unlink, CircleStop } from 'lucide-react';
@@ -116,6 +118,9 @@ export function BudgetCard({
                 onClick={() => setOpenMenuId(null)}
               />
               <div className="absolute right-0 mt-1 w-48 bg-white dark:bg-neutral-800 border border-neutral-100 dark:border-neutral-700 rounded-xl shadow-lg z-20 py-1 overflow-hidden">
+                <Link to={`/me-alcanza?budget=${budget.id}`} className="flex items-center gap-2 px-4 py-2 text-sm hover:bg-muted">
+                  <Calculator className="size-4" /> {t('affordability.try')}
+                </Link>
                 <button
                   onClick={() => {
                     setOpenMenuId(null);

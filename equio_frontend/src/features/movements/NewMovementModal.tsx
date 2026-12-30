@@ -21,10 +21,12 @@ import { MAX_MONEY_AMOUNT, parsePositiveMoney } from '../../utils/moneyInput';
 interface NewMovementModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onCreated?: () => void;
   triggerRect?: TriggerRect | null;
+  initialExpense?: { amount: number; categoryId?: number | null };
 }
 
-export function NewMovementModal({ isOpen, onClose, triggerRect }: NewMovementModalProps) {
+export function NewMovementModal({ isOpen, onClose, triggerRect, initialExpense, onCreated }: NewMovementModalProps) {
   const { createMovement } = useMovements(undefined, { enabled: false });
   const { categories, isLoading: isCategoriesLoading } = useCategories();
   const { symbol } = useCurrency();
@@ -33,11 +35,13 @@ export function NewMovementModal({ isOpen, onClose, triggerRect }: NewMovementMo
 
   const [viewMode, setViewMode] = useState<'MOVEMENT' | 'NEW_CATEGORY'>('MOVEMENT');
   const [type, setType] = useState<'EXPENSE' | 'INCOME'>('EXPENSE');
-  const [amount, setAmount] = useState('');
+  const [amount, setAmount] = useState(initialExpense ? String(initialExpense.amount) : '');
   const [description, setDescription] = useState('');
   const [date, setDate] = useState<Date>(() => new Date());
   const [initialDate, setInitialDate] = useState<Date>(() => new Date());
-  const [selectedCategory, setSelectedCategory] = useState<CategoryResponse | null>(null);
+  const [selectedCategory, setSelectedCategory] = useState<CategoryResponse | null>(
+    () => categories.find(c => c.id === initialExpense?.categoryId) ?? null
+  );
 
   const [isDatePickerOpen, setIsDatePickerOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -56,10 +60,10 @@ export function NewMovementModal({ isOpen, onClose, triggerRect }: NewMovementMo
   };
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || initialExpense) return;
     const timeoutId = window.setTimeout(resetForm, 0);
     return () => window.clearTimeout(timeoutId);
-  }, [isOpen]);
+  }, [isOpen, initialExpense]);
 
   const handleAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -95,6 +99,7 @@ export function NewMovementModal({ isOpen, onClose, triggerRect }: NewMovementMo
         date: format(date, "yyyy-MM-dd'T'HH:mm:ss")
       });
       resetForm();
+      onCreated?.();
       onClose();
     } catch (error: unknown) {
       setSubmitError(getApiErrorMessage(error, t('movements.saveMovementError'), t));

@@ -1,4 +1,6 @@
 import { format, parseISO, isValid } from 'date-fns';
+import { Link } from 'react-router-dom';
+import { Calculator } from 'lucide-react';
 import { es, enUS } from 'date-fns/locale';
 import { useState, useMemo } from 'react';
 import { useBudgets } from '../../hooks/useBudgets';
@@ -458,6 +460,9 @@ export function BudgetsPage() {
                                 transition={{ duration: 0.15 }}
                                 className="absolute right-0 mt-1 w-56 bg-white dark:bg-neutral-800 border border-primary-100/50 dark:border-neutral-700 rounded-2xl shadow-lg shadow-primary-500/10 z-20 py-1 overflow-hidden origin-top-right"
                               >
+                                <Link to={`/me-alcanza?budget=${globalBudget.id}`} className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-muted">
+                                  <Calculator className="size-4" /> {t('affordability.try')}
+                                </Link>
                                 <button
                                   onClick={() => {
                                     setOpenMenuId(null);

@@ -1,6 +1,8 @@
 # ¿Me alcanza? | Especificación de producto y cálculo
 
-**Estado:** propuesta para validar. No hay implementación de esta función. La captura por correo queda pausada. Este diseño no requiere correo, Radar, IA, conexión bancaria ni cambios en los movimientos actuales.
+**Estado:** primera versión en `feature/me-alcanza`, disponible en `/me-alcanza`. El frontend calcula en céntimos con el saldo mensual, un presupuesto activo o un importe manual. La reserva, los pagos y los ingresos de la simulación no se guardan. Solo se registra un gasto al confirmar el formulario habitual. No requiere correo, Radar, IA ni conexión bancaria.
+
+El resto del documento describe el diseño objetivo. La API específica, los escenarios guardados y los promedios históricos no forman parte de esta versión.
 
 ## 1. La decisión que resuelve
 

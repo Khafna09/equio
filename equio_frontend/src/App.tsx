@@ -20,6 +20,8 @@ const HistoryPage = lazy(() => import('./features/history/HistoryPage')
   .then((module) => ({ default: module.HistoryPage })));
 const SavingsPage = lazy(() => import('./features/savings/SavingsPage')
   .then((module) => ({ default: module.SavingsPage })));
+const AffordabilityPage = lazy(() => import('./features/affordability/AffordabilityPage')
+  .then((module) => ({ default: module.AffordabilityPage })));
 const SettingsPage = lazy(() => import('./features/settings/SettingsPage')
   .then((module) => ({ default: module.SettingsPage })));
 
@@ -48,6 +50,7 @@ function App() {
               <Route path="/" element={<DashboardPage />} />
               <Route path="/budgets" element={<BudgetsPage />} />
               <Route path="/savings" element={<SavingsPage />} />
+              <Route path="/me-alcanza" element={<AffordabilityPage />} />
               <Route path="/history" element={<HistoryPage />} />
               <Route path="/settings" element={<SettingsPage />} />
             </Route>
