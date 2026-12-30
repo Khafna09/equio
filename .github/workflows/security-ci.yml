@@ -148,9 +148,10 @@ jobs:
             fi
             sleep 1
           done
-          # Raised auth limits are test-only; the security smoke already verified defaults.
+          # Browser cases share one loopback IP. Keep production limits for the security smoke above.
           java -jar target/backend-*.jar \
             --app.jobs.budgets.enabled=false \
+            --app.security.global-rate-limit-per-minute=1500 \
             --app.security.login-rate-limit-per-minute=100 \
             --app.security.sign-up-rate-limit-per-minute=100 \
             --app.cors.allowed-origins=http://localhost:5178 > ../backend-e2e.log 2>&1 &

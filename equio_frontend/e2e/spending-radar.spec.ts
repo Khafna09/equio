@@ -191,11 +191,16 @@ test('spending radar bell, detail breakdown, user corrections and settings work 
   expect(JSON.stringify(storage)).not.toMatch(/Café|patternId|radar/i);
 
   // Switch account clears Radar cache cleanly
-  const logout = page.waitForResponse(response => response.url().endsWith('/auth/logout')
-    && response.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Cerrar sesión', exact: true }).click();
+  const signOut = page.getByRole('button', { name: /^(Cerrar sesión|Log out)$/ });
+  await expect(signOut).toBeVisible();
+  const [logout] = await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/auth/logout')
+      && response.request().method() === 'POST', { timeout: 10_000 }),
+    signOut.click(),
+  ]);
+  expect(logout.status()).toBe(204);
   await expect(page).toHaveURL(/\/login$/);
-  expect((await logout).status()).toBe(204);
+  await page.unrouteAll({ behavior: 'wait' });
   await signIn(page, accountB);
   await expect(page.getByText('Café')).toHaveCount(0);
 });
